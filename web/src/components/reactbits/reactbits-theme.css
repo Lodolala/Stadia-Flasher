@@ -1,0 +1,61 @@
+/* Local theme overrides for the copied React Bits components.
+   Loaded after the upstream CSS so it wins on equal specificity. */
+
+.spotlight-card.app-card,
+.spotlight-card.app-step,
+.spotlight-card.app-panel {
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s ease,
+    background-color 0.35s ease;
+  will-change: transform;
+}
+
+.spotlight-card.app-card {
+  padding: 0.9rem;
+  border-radius: 1rem;
+}
+
+.spotlight-card.app-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 30px 60px -30px rgba(66, 133, 244, 0.45);
+}
+
+.spotlight-card.app-step {
+  padding: 0.75rem;
+  border-radius: 0.8rem;
+}
+
+.spotlight-card.app-step:hover {
+  transform: translateX(3px);
+}
+
+.spotlight-card.app-panel {
+  padding: 1rem;
+  border-radius: 0.9rem;
+}
+
+.spotlight-card[role='button'] {
+  cursor: pointer;
+}
+
+.spotlight-card[role='button']:focus-visible {
+  outline: 2px solid rgba(66, 133, 244, 0.7);
+  outline-offset: 2px;
+}
+
+/* Progressive shimmer that runs along progress bars. */
+.progress-shimmer {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  background-size: 200% 100%;
+  animation: progress-shimmer 2.4s linear infinite;
+}
+
+@keyframes progress-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}

@@ -1,0 +1,25 @@
+# Node / frontend
+node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+env/
+pip-wheel-metadata/
+
+# PyInstaller / generated assets
+build/build/
+build/dist/
+build/vendor/
+build/tools/
+*.spec.bak
+
+# Local preview / logs
+.edge-cdp*/
+*.log
+.DS_Store
+Thumbs.db

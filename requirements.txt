@@ -1,0 +1,5 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pywebview>=6.2
+Pillow>=11
+pyinstaller>=6.10

@@ -1,0 +1,216 @@
+# Stadia 刷机助手
+
+![Stadia 刷机助手图标](docs/icon.png)
+
+一个给 **Google Stadia 手柄** 用的 Windows 桌面刷机工具。双击 exe 就能用：识别手柄、引导进入 SDP、选固件、刷写、备份原厂镜像、刷入自定义镜像，全部在一个无边框图形界面里完成。
+
+> 本项目是独立桌面应用；底层刷机逻辑来自 [Stadia-Xbox-Firmware](https://github.com/YUYEYU1412/Stadia-Xbox-Firmware)，其中 Stadia 模式 1000Hz 固件采用 [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware)（MIT）的实现。
+
+---
+
+## 它能做什么
+
+| 功能 | 说明 |
+|---|---|
+| **一键图形刷机** | 自动识别设备状态，按图文引导进 SDP，刷写后自动等待重新枚举并验收 |
+| **3 个常用固件** | 圆形去死区（Xbox）、方形去死区（Xbox）、Stadia 模式 + 去死区 + 1000Hz |
+| **备用固件保留** | 镜像里实际带 5 个固件，菜单只显示 3 个；另外 2 个是回滚/原版备用 |
+| **有线 1000Hz** | Stadia 变体支持 250 / 500 / 1000Hz 三档，`Stadia 键 + 方向上/下` 切换，震动提示，掉电保留 |
+| **双链路去死区** | 有线和蓝牙都去掉约 11.8% 的中心跳变 |
+| **蓝牙震动修复** | 修复原厂蓝牙下震动报告被退回的问题 |
+| **备份 App A / App B** | 把 flash 分区读回 `.bin`，带进度、速度和剩余时间，可随时取消 |
+| **刷入本地镜像** | 选任意 `.bin`，先解析 build info 和目标分区，确认后再写 |
+| **安全检查** | 固件 SHA-256 校验；写入前检查另一个分区非空，避免把手柄刷成无有效固件 |
+| **驱动引导** | 检测 WinUSB 缺失；一键 UAC 拉起内置 Zadig，并给出精确操作步骤 |
+| **QQ 式沉浸窗口** | 无系统标题栏，自绘最小化/最大化/关闭，标题栏可拖动，背景为 ReactBits 点域 |
+
+---
+
+## 快速开始
+
+1. 到 [Releases](https://github.com/YUYEYU1412/Stadia-Flasher/releases) 下载 `StadiaFlasher.exe`。
+2. 用**能传数据的 USB-C 线**把手柄连到电脑本体，不要经过只供电的 Hub。
+3. 双击 exe。首次运行若 SmartScreen 提示「未知发布者」，点 **更多信息 → 仍要运行**。
+4. 点「开始检测」，按界面上的官方插画三步进入 SDP：
+
+   1. **拔掉 USB 线**，让手柄关机（灯全灭）。
+   2. 按住 **菜单键（···）** 不放，同时插上 USB。状态灯应保持熄灭。
+   3. 松开菜单键，立刻同时按一下 **菜单 + 助理 + A + Y**。
+
+5. 识别到 `1FC9:0135` 后会自动进入固件选择页。选一个固件，点「开始刷写」。
+6. 刷完后设备会重新枚举；按几次键、推一下摇杆确认有反应。
+
+### 系统要求
+
+- Windows 10 / 11 x64
+- WebView2 Runtime（Win11 通常自带；Win10 若缺失需安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)）
+- 主程序**不需要管理员权限**；仅安装 WinUSB 驱动时 Zadig 会弹 UAC
+
+---
+
+## 固件说明
+
+菜单里只显示 3 个常用选项：
+
+| 编号 | 固件 | 设备变成 | 适合谁 |
+|---|---|---|---|
+| **1** | 圆形去死区（默认） | `045E:028E` Xbox 360 | 绝大多数人，外圈接近正圆 |
+| 2 | 方形去死区 | `045E:028E` Xbox 360 | 喜欢原厂方形包络，对角可到 1.41 |
+| 3 | Stadia 模式 + 1000Hz | `18D1:9400` Stadia | 不想变 Xbox，但要修死区、蓝牙震动和回报率 |
+
+另外 2 个固件**随包保留但不在菜单显示**：
+
+- `bruce_pvt_xbox_stock...bin`：上游原版 Xbox
+- `bruce_pvt_a_prod_signed.bin`：官方原厂镜像，用于回滚
+
+> 第 3 项不是 Xbox 固件，保持 Stadia 原厂身份，**不要拿 `045E:028E` 判断失败**。
+
+### 1000Hz 怎么用
+
+选第 3 项刷完后：
+
+- 默认 250Hz
+- 按 `Stadia 键 + 方向上` 依次切到 500Hz、1000Hz，每按一次震动提示
+- 按 `Stadia 键 + 方向下` 往回切
+- 档位掉电保留
+
+实测中位间隔 **1.000 ms**，96.5% 的中断落在 0.5–1.5 ms。1000Hz 只作用于**有线**；蓝牙维持原厂约 125Hz。
+
+### 蓝牙配对
+
+长按 `Stadia + Y` 约 2 秒，状态灯闪橙色，然后在 Windows 蓝牙设置里配对 `StadiaCBGB-xxxx`。
+
+---
+
+## 高级功能
+
+### 备份镜像
+
+在「选择固件」页底部的高级区：
+
+- **备份 App B（原厂）**：读 `0x840000`，也就是你出厂固件所在分区
+- **备份 App A**：读 `0x040000`，当前补丁固件所在分区
+
+备份文件直接存到「下载」文件夹，文件名类似 `stadia_appb_20261204_181500.bin`。
+
+> 受限 flashloader 拒绝批量读，只能逐 4 字节读，**1 MB 约 20 分钟**。界面有实时进度、速度和剩余时间，点「取消备份」会立刻停止并删除不完整的文件。
+
+### 刷入本地镜像
+
+点「刷入本地镜像」选一个 `.bin`，工具会先解析：
+
+- 文件大小与 SHA-256
+- build info 魔数和 footer
+- reset handler 地址，判定目标分区
+- 是否带 IVT
+
+确认页无误后才写入。写入前会读 flash 布局，**目标 App A 时确认 App B 有固件，目标 App B 时确认 App A 有固件**，防止把手柄刷成无有效固件。
+
+### WinUSB 驱动
+
+手柄进 SDP 后是 `1FC9:0135`。如果 Windows 用 HID 驱动占着，libusb 打不开，界面会出现「一键装驱动」：
+
+1. 自动以管理员权限打开内置 Zadig 2.9（弹 UAC）
+2. 在 Zadig 里点 `Options → List All Devices`
+3. 下拉框选 `1FC9 / 0135`
+4. 确认右侧是 WinUSB，点 `Replace Driver`
+5. 回来点「我装好了，重新检测」
+
+全静默装驱动做不到：Windows 强制驱动签名，Zadig 的内部库 libwdi 会做自签名 + 证书信任，所以必须经历一次 UAC/证书确认。
+
+---
+
+## 技术架构
+
+```text
+React 19 + Vite + Tailwind + framer-motion
+        │  ReactBits: Magnet / SpotlightCard / DotField / BlurText / GradientText
+        ▼
+FastAPI + WebSocket（本地回环，仅 127.0.0.1）
+        │  sdp_watch / stadiatool 进程内执行
+        ▼
+pywebview（系统 WebView2）→ PyInstaller onefile exe
+```
+
+- 单文件 exe 内置：Web 前端、Python 运行时、5 个固件、flashloader、payload、Zadig 2.9。
+- 任务进行中暂停状态轮询，避免 libusb 并发访问导致 `USBError [Errno 5]`。
+- 所有耗时操作通过 WebSocket 推日志，UI 实时显示。
+
+## 从源码构建
+
+```bash
+git clone https://github.com/YUYEYU1412/Stadia-Flasher.git
+cd Stadia-Flasher
+
+# 1. Python 依赖
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+
+# 2. 前端
+cd web
+npm install
+npm run build
+cd ..
+
+# 3. 图标（可选，仓库已带生成结果）
+cd build
+python make_icon.py        # 需要 Pillow
+
+# 4. 收集资源并打包
+python prepare.py
+python -m PyInstaller --noconfirm --clean flasher.spec
+```
+
+产物：`build/dist/StadiaFlasher.exe`。
+
+> `prepare.py` 需要从同级目录读取 `Stadia-Xbox-Firmware/` 和 `Stadia手柄刷写离线包/工具/`。如果单独 clone 本仓库，请先把这两个目录放在同级，或直接下载 Release 里已打好的 exe。
+
+### 开发模式
+
+```bash
+cd server
+python run.py --dev --port 8765
+# 浏览器打开 http://127.0.0.1:8765
+```
+
+---
+
+## 安全边界
+
+- 刷写前校验固件 SHA-256，哈希不符直接中止
+- 写入前读 flash 布局，确认另一分区有有效固件
+- 备份中途出错或取消会删除半截文件，不会留下「假备份」
+- 只操作应用分区，不擦熔丝、不改序列号
+- SDP 使用 NXP 芯片的 ROM 漏洞，**杀毒软件可能误报**，这不是病毒行为
+
+## 常见问题
+
+**Q：Defender 报毒怎么办？**
+A：刷机工具依赖 SDP 缓冲区溢出，特征与恶意软件重合。可添加白名单；发布页的 exe 未做代码签名，SmartScreen 会提示未知发布者。
+
+**Q：刷完还是原厂 250Hz？**
+A：1000Hz 只在第 3 项 Stadia 模式固件里有，且需要按 `Stadia + 方向上` 切档。
+
+**Q：蓝牙能到 1000Hz 吗？**
+A：不能。1000Hz 只作用于有线；蓝牙维持原厂约 125Hz。
+
+**Q：备份为什么这么慢？**
+A：flashloader 拒绝批量读，只能逐字读，1 MB 约 20 分钟。这是硬件限制，不是程序卡死。
+
+**Q：刷写时刷新窗口会怎样？**
+A：不要这么做。刷写期间请保持窗口和 USB 连接稳定。
+
+---
+
+## 致谢
+
+- [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware) — Stadia 原厂身份 + 1000Hz 实现，MIT
+- [reactbits.dev](https://reactbits.dev) — 动画组件源码
+- [pbatard/libwdi / Zadig](https://github.com/pbatard/libwdi) — WinUSB 驱动安装
+- Google Stadia Controller 社区工具链
+
+详细归属见 [NOTICE.md](NOTICE.md)。
+
+## 许可
+
+本项目自有代码采用 [MIT License](LICENSE)。第三方组件按其各自许可使用。

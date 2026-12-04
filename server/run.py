@@ -1,0 +1,109 @@
+"""Entry point: serve the API on a loopback port, then open a native window.
+
+Dev:  python run.py --dev          # HTTP only, point a browser at it
+App:  python run.py                # opens the pywebview window
+"""
+from __future__ import annotations
+
+import argparse
+import socket
+import sys
+import threading
+import time
+
+import uvicorn
+
+from api import app
+
+
+# Kept at module level so pywebview never serialises the Window object when it
+# introspects the JS API. Exposing it as an attribute caused recursive COM
+# errors ("window.native.AccessibilityObject... maximum recursion depth").
+_WINDOW = None
+
+
+class WindowApi:
+    """Small JS bridge for the frameless window's custom title bar."""
+
+    def minimize(self) -> None:
+        if _WINDOW is not None:
+            _WINDOW.minimize()
+
+    def maximize(self) -> None:
+        if _WINDOW is not None:
+            _WINDOW.maximize()
+
+    def restore(self) -> None:
+        if _WINDOW is not None:
+            _WINDOW.restore()
+
+    def close(self) -> None:
+        if _WINDOW is not None:
+            _WINDOW.destroy()
+
+
+def free_port() -> int:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def main() -> int:
+    global _WINDOW
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dev", action="store_true", help="HTTP only, no window")
+    ap.add_argument("--port", type=int, default=0)
+    args = ap.parse_args()
+
+    port = args.port or free_port()
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(config)
+
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    if not server.started:
+        print("server failed to start", file=sys.stderr)
+        return 1
+
+    url = f"http://127.0.0.1:{port}"
+
+    if args.dev:
+        print(f"serving on {url}  (Ctrl+C to stop)")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 0
+
+    import webview  # imported lazily so --dev works without a GUI stack
+
+    # QQ-style immersive window: no native title bar, only the React title bar
+    # (marked with .pywebview-drag-region) is draggable.
+    webview.settings['DRAG_REGION_SELECTOR'] = '.pywebview-drag-region'
+    webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = False
+
+    window = webview.create_window(
+        "Stadia 刷机助手",
+        url,
+        js_api=WindowApi(),
+        width=900,
+        height=620,
+        min_size=(760, 560),
+        background_color="#07070a",
+        frameless=True,
+        easy_drag=False,
+        shadow=True,
+    )
+    _WINDOW = window
+    webview.start()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
