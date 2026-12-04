@@ -4,7 +4,7 @@
   <img src="docs/icon.png" width="160" alt="Stadia 刷机助手图标">
 </p>
 
-一个给 **Google Stadia 手柄** 用的 Windows 桌面刷机工具。双击 exe 就能用：识别手柄、引导进入 SDP、选固件、刷写、备份原厂镜像、刷入自定义镜像，全部在一个无边框图形界面里完成。
+一个给 **Google Stadia 手柄** 用的 Windows 桌面刷机工具。双击 exe 就能用：识别手柄、引导进入 SDP、选固件、刷写、备份原厂镜像、刷入自定义镜像，全部在图形界面里完成。
 
 > 本项目是独立桌面应用；底层刷机逻辑来自 [Stadia-Xbox-Firmware](https://github.com/YUYEYU1412/Stadia-Xbox-Firmware)，其中 Stadia 模式 1000Hz 固件采用 [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware)（MIT）的实现。
 
@@ -24,7 +24,6 @@
 | **刷入本地镜像** | 选任意 `.bin`，先解析 build info 和目标分区，确认后再写 |
 | **安全检查** | 固件 SHA-256 校验；写入前检查另一个分区非空，避免把手柄刷成无有效固件 |
 | **驱动引导** | 检测 WinUSB 缺失；一键 UAC 拉起内置 Zadig，并给出精确操作步骤 |
-| **QQ 式沉浸窗口** | 无系统标题栏，自绘最小化/最大化/关闭，标题栏可拖动，背景为 ReactBits 点域 |
 
 ---
 
