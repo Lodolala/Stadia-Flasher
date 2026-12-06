@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from paths import firmware_dir, stadiatool_dir
-from probe import probe_state
+import fuse_state
+from paths import firmware_dir, stadiatool_dir, vendor_dir
+from probe import probe_state, winusb_accessible
 from runner import run_script
 
 
@@ -83,6 +84,19 @@ class FlashError(RuntimeError):
     pass
 
 
+class FlashCancelled(FlashError):
+    """Raised when the user cancels a flash between safety-check stages."""
+
+
+class FuseRequired(FlashError):
+    """Raised when unsigned firmware cannot boot until FIELD_RETURN is blown."""
+
+
+def _check_cancel(cancel: object | None) -> None:
+    if cancel is not None and cancel.is_set():  # type: ignore[attr-defined]
+        raise FlashCancelled("已取消刷写：尚未写入固件")
+
+
 def _run(script: str, args: list[str], emit: Emit, label: str) -> str:
     emit("log", f"$ {script} {' '.join(args)}".rstrip())
     code, out = run_script(stadiatool_dir() / script, args)
@@ -109,24 +123,163 @@ def _wait_for(states: set[str], timeout: float, emit: Emit, note: str) -> dict:
     raise FlashError(f"{note} 超时（{timeout:.0f} 秒）")
 
 
-def ensure_flashloader(emit: Emit) -> dict:
+def run_hab_bypass(emit: Emit, permanent: bool = False) -> None:
+    """Run nxp-sdp-overrun/main.py in-process.
+
+    Without --permanent this only reopens HAB for the current boot and is safe.
+    With --permanent it blows the FIELD_RETURN eFuse; only call it after the UI
+    has obtained explicit, typed confirmation from the user.
+    """
+    script = vendor_dir() / "nxp-sdp-overrun" / "main.py"
+    if not script.exists():
+        raise FlashError(f"找不到 HAB 绕过脚本：{script}")
+
+    if permanent:
+        emit("log", "永久烧熔丝 FIELD_RETURN：这是不可逆操作")
+        emit("log", "确认指令 REOPEN 已由界面二次校验后提交")
+    else:
+        emit("log", "临时 HAB 绕过（不烧熔丝，仅本次启动有效）")
+
+    args = ["--permanent"] if permanent else []
+    stdin_text = "REOPEN\n" if permanent else None
+    label = "烧熔丝" if permanent else "临时 HAB 绕过"
+    attempts = [
+        ("内置 libusb 后端", {}),
+        ("系统 libusb 后端", {"STADIA_HID_BACKEND": "system"}),
+    ]
+    payload_written = False
+    for index, (backend_name, env) in enumerate(attempts):
+        if index:
+            emit("log", f"上一后端未确认生效，改用{backend_name}重试")
+        code, out = run_script(script, args, stdin_text=stdin_text, env=env)
+        for line in out.strip().splitlines():
+            if line.strip():
+                emit("log", line.rstrip())
+        if "Writing payload..." in out or "Exploit written" in out:
+            payload_written = True
+        if code != 0:
+            if index + 1 < len(attempts):
+                continue
+            if payload_written:
+                emit("log", "首个后端已写入 payload；二次验证失败不影响熔丝结果，继续复核")
+                break
+            raise FlashError(f"{label}失败（退出码 {code}）")
+        if "USB product after write: FR Blank" in out:
+            break
+        if index + 1 < len(attempts):
+            emit("log", "写入后产品名仍是 SP Blank，尝试另一个 libusb 后端")
+
+    if permanent:
+        emit("log", "熔丝写入指令已发出，等待 OCOTP / 当前 USB 产品名复核")
+
+
+def burn_fuse(emit: Emit) -> dict:
+    """Irreversibly blow FIELD_RETURN. Caller must have confirmed in the UI."""
+    st = probe_state()
+    emit("state", st)
+    if st["state"] != "sdp_unfused":
+        if st["state"] == "sdp_fused":
+            raise FlashError("熔丝已经烧过了，不需要重复操作")
+        raise FlashError("当前设备不是「未烧熔丝的 SDP」，请先按三步重新进入 SDP")
+    if winusb_accessible() is not True:
+        raise FlashError("SDP 设备打不开，请先点「一键装驱动」装好 WinUSB")
+
+    run_hab_bypass(emit, permanent=True)
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        result = check_fuse(emit)
+        if result.get("burned") is True:
+            final = result.get("state") or probe_state()
+            emit("log", f"确认成功：{final['label']}")
+            return final
+        time.sleep(2.0)
+    raise FlashError("烧熔丝指令已发出，但 30 秒内没有读到已熔状态；请重新进 SDP 后再确认")
+
+
+def check_fuse(emit: Emit) -> dict:
+    """Read OCOTP FIELD_RETURN over SDP instead of trusting the USB product name."""
+    st = probe_state()
+    emit("state", st)
+    if st["state"] not in SDP_STATES:
+        return {"burned": None, "state": st, "note": "当前不在 SDP，跳过熔丝读取"}
+
+    if st["state"] == "sdp_fused":
+        fuse_state.set(True)
+        emit("log", "产品名已是 FR Blank，按已烧熔丝处理")
+        return {"burned": True, "state": st, "note": "FR Blank 产品名确认"}
+
+    emit("log", "读取 OCOTP FIELD_RETURN 熔丝位（0x401F4400 bit31）")
+    code, out = run_script(stadiatool_dir() / "stadiatool.py", ["fuse_status"])
+    for line in out.strip().splitlines():
+        if line.strip():
+            emit("log", line.rstrip())
+    if code != 0:
+        return {"burned": None, "state": st, "note": "熔丝位读取失败，按产品名继续判断"}
+
+    raw = 0
+    burned = False
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("FIELD_RETURN raw:"):
+            try:
+                raw = int(line.split(":", 1)[1].strip(), 16)
+            except ValueError:
+                raw = 0
+        elif line.startswith("FIELD_RETURN:"):
+            burned = "BURNED" in line and "UNBURNED" not in line
+    fuse_state.set(burned)
+    return {
+        "burned": burned,
+        "raw": f"0x{raw:08x}",
+        "state": probe_state(),
+    }
+
+
+def ensure_flashloader(emit: Emit) -> tuple[dict, bool]:
     """Make sure the flashloader (15A2:0073) is running, loading it if needed.
 
-    Both flashing and backing up need it; only flashing used to load it, so backup
-    failed with "找不到 15A2:0073" while the controller sat in SDP.
+    The fuse flag is owned by fuse_state; the cached Windows product name must
+    never reset a confirmed "burned" result back to "unburned".
     """
     st = probe_state()
     emit("state", st)
+    if st["state"] == "sdp_fused":
+        fuse_state.set(True)
+
     if st["state"] == "flashloader":
         emit("log", "flashloader 已在运行")
-        return st
+        return st, fuse_state.get()
     if st["state"] not in SDP_STATES:
         raise FlashError("手柄不在 SDP。先按三步进入 SDP，再点这里。")
 
-    emit("log", "载入 flashloader（只进内存，不写 flash）")
-    _run("stadiatool.py", ["flashloader"], emit, "载入 flashloader")
-    emit("log", "（SDP load result 不是 0 属于已知假失败，以设备 ID 为准）")
-    return _wait_for({"flashloader"}, 25, emit, "等待 flashloader")
+    last_error: FlashError | None = None
+    for attempt in range(2):
+        cur = probe_state()
+        if cur["state"] == "sdp_unfused":
+            emit("log", f"临时 HAB 绕过（第 {attempt + 1} 次）")
+            run_hab_bypass(emit, permanent=False)
+            emit("log", "等待设备完成 HAB 绕过后的 USB 复位（5 秒）")
+            time.sleep(5.0)
+            cur = probe_state()
+            emit("state", cur)
+            if cur["state"] not in SDP_STATES:
+                raise FlashError("HAB 绕过成功，但设备没有回到 SDP。请拔线重新进 SDP 后再试。")
+
+        emit("log", "载入 flashloader（只进内存，不写 flash）")
+        try:
+            _run("stadiatool.py", ["flashloader"], emit, "载入 flashloader")
+            emit("log", "（SDP load result 不是 0 属于已知假失败，以设备 ID 为准）")
+            final = _wait_for({"flashloader"}, 25, emit, "等待 flashloader")
+            return final, fuse_state.get()
+        except FlashError as exc:
+            last_error = exc
+            if attempt == 0:
+                emit("log", "flashloader 首次载入失败，重试一次临时绕过 / 载入")
+                continue
+            raise
+
+    assert last_error is not None
+    raise last_error
 
 
 def verify_firmware(fw: Firmware, emit: Emit) -> None:
@@ -162,23 +315,33 @@ def check_app_b(emit: Emit) -> None:
     _require_partition(_read_map(emit), 0x840000, "App B", emit)
 
 
-def flash(firmware_id: int, emit: Emit) -> dict:
+def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     """Full sequence. Raises FlashError on any unrecoverable problem."""
     fw = FIRMWARES.get(firmware_id)
     if fw is None:
         raise FlashError(f"未知固件编号 {firmware_id}")
 
     emit("progress", 5)
+    _check_cancel(cancel)
     verify_firmware(fw, emit)
 
     emit("progress", 15)
-    ensure_flashloader(emit)
+    _check_cancel(cancel)
+    final, fused = ensure_flashloader(emit)
+    _check_cancel(cancel)
+    if not fused and fw.id != 5:
+        raise FuseRequired(
+            "熔丝未烧：补丁固件没有有效 HAB 签名，刷完无法启动。"
+            "请先点「烧熔丝」并完成不可逆确认，再重新刷写。"
+        )
     emit("progress", 35)
 
     emit("progress", 45)
+    _check_cancel(cancel)
     check_app_b(emit)
 
     emit("progress", 60)
+    _check_cancel(cancel)
     _run("stadiatool.py", ["flash_firmware", str(fw.path)], emit, "写入固件")
 
     emit("progress", 90)
@@ -230,7 +393,7 @@ def inspect_image(path: str) -> dict:
     }
 
 
-def flash_file(path: str, emit: Emit) -> dict:
+def flash_file(path: str, emit: Emit, cancel: object | None = None) -> dict:
     """Flash an arbitrary image the user picked."""
     info = inspect_image(path)
     emit(
@@ -241,9 +404,17 @@ def flash_file(path: str, emit: Emit) -> dict:
     emit("image", info)
 
     emit("progress", 20)
-    ensure_flashloader(emit)
+    _check_cancel(cancel)
+    _, fused = ensure_flashloader(emit)
+    _check_cancel(cancel)
+    if not fused:
+        raise FuseRequired(
+            "熔丝未烧：自定义镜像很可能没有有效 HAB 签名，刷完无法启动。"
+            "请先点「烧熔丝」并完成不可逆确认，再重新刷写。"
+        )
 
     emit("progress", 35)
+    _check_cancel(cancel)
     # Never leave the controller without a valid image: check the partition we
     # are NOT about to overwrite before writing a user-supplied image.
     layout = _read_map(emit)
@@ -255,11 +426,12 @@ def flash_file(path: str, emit: Emit) -> dict:
         emit("log", "目标 App A：已确认 App B 有原厂固件，允许写入")
 
     emit("progress", 50)
+    _check_cancel(cancel)
     _run("stadiatool.py", ["flash_firmware", str(Path(path).resolve())], emit, "写入固件")
 
     emit("progress", 90)
-    emit("log", "等待设备重新枚举（镜像身份未知，任何已知状态都算成功）")
-    final = _wait_for({"xbox", "normal", "xbox_bt", "flashloader"}, 45, emit, "等待重新枚举")
+    emit("log", "等待设备重新枚举（镜像身份未知，按已启动设备状态判断）")
+    final = _wait_for({"xbox", "normal", "xbox_bt"}, 45, emit, "等待重新枚举")
     emit("progress", 100)
     emit("log", f"完成，设备现在报告：{final['label']}")
     return {"state": final, "image": info["name"], "partition": info["partition"]}

@@ -1,7 +1,7 @@
 # Stadia 刷机助手
 
 <p align="center">
-  <img src="docs/icon.png" width="160" alt="Stadia 刷机助手图标">
+  <img src="docs/cover.png" width="100%" alt="Stadia 刷机助手封面">
 </p>
 
 一个给 **Google Stadia 手柄** 用的 Windows 桌面刷机工具。双击 exe 就能用：识别手柄、引导进入 SDP、选固件、刷写、备份原厂镜像、刷入自定义镜像，全部在图形界面里完成。
@@ -24,6 +24,7 @@
 | **刷入本地镜像** | 选任意 `.bin`，先解析 build info 和目标分区，确认后再写 |
 | **安全检查** | 固件 SHA-256 校验；写入前检查另一个分区非空，避免把手柄刷成无有效固件 |
 | **驱动引导** | 检测 WinUSB 缺失；一键 UAC 拉起内置 Zadig，并给出精确操作步骤 |
+| **HAB 绕过 / 熔丝引导** | `SP Blank` 自动先做临时 HAB 绕过；刷补丁固件前要求输入 `REOPEN` 永久烧熔丝 |
 
 ---
 
@@ -111,13 +112,12 @@
 
 手柄进 SDP 后是 `1FC9:0135`。如果 Windows 用 HID 驱动占着，libusb 打不开，界面会出现「一键装驱动」：
 
-1. 自动以管理员权限打开内置 Zadig 2.9（弹 UAC）
-2. 在 Zadig 里点 `Options → List All Devices`
-3. 下拉框选 `1FC9 / 0135`
-4. 确认右侧是 WinUSB，点 `Replace Driver`
-5. 回来点「我装好了，重新检测」
+1. 点「一键装驱动（自动）」，弹 UAC 时点「是」
+2. 程序在后台导入内置驱动包与自签证书，装完自动重新检测并进入下一步
 
-全静默装驱动做不到：Windows 强制驱动签名，Zadig 的内部库 libwdi 会做自签名 + 证书信任，所以必须经历一次 UAC/证书确认。
+exe 内置了 SP / FR 两套 Zadig 生成的 WinUSB 驱动包（INF + CAT + 证书），通过 Windows 自带的 `certutil` + `pnputil` 静默安装，无需手动操作 Zadig。烧熔丝后产品名从 SP Blank 变为 FR Blank，需再装一次。
+
+若自动安装失败，驱动页底部「自动安装失败？展开 Zadig 手动步骤」里保留内置 Zadig 2.9 作为兜底。驱动安装需要一次 UAC 授权（Windows 驱动签名的硬性要求），但主程序本身不需要管理员权限。
 
 ---
 
@@ -197,6 +197,10 @@ A：不能。1000Hz 只作用于有线；蓝牙维持原厂约 125Hz。
 
 **Q：备份为什么这么慢？**
 A：flashloader 拒绝批量读，只能逐字读，1 MB 约 20 分钟。这是硬件限制，不是程序卡死。
+
+**Q：提示 `SP Blank RT Family` / 载入 flashloader 失败怎么办？**
+A：这是熔丝未烧。刷机助手会先做一次**临时 HAB 绕过**（不烧熔丝、仅本次启动有效）来载入 flashloader。
+要刷补丁固件并让它启动，还必须在界面输入 `REOPEN` 永久烧掉 `FIELD_RETURN` eFuse；这一步不可逆。
 
 **Q：刷写时刷新窗口会怎样？**
 A：不要这么做。刷写期间请保持窗口和 USB 连接稳定。

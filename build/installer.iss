@@ -1,10 +1,10 @@
 ; Stadia 刷机助手 —— 标准 Windows 安装包（Inno Setup 6）
 ; 便携版直接用 dist\StadiaFlasher.exe；本脚本生成带开始菜单、桌面快捷方式和卸载入口的安装包。
 ; 编译：iscc installer.iss
-; 输出：installer-output\StadiaFlasher-setup-v1.0.2.exe
+; 输出：installer-output\StadiaFlasher-setup-v1.0.0.exe
 
 #define MyAppName "Stadia 刷机助手"
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "YUYEYU1412"
 #define MyAppURL "https://github.com/YUYEYU1412/Stadia-Xbox-Firmware"
 #define MyAppExeName "StadiaFlasher.exe"

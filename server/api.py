@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import os
+import platform
 import tempfile
 import threading
 import time
@@ -16,15 +18,67 @@ from fastapi.staticfiles import StaticFiles
 
 import backup as backup_mod
 import flasher
-from driver import DRIVER_STEPS, launch_zadig_elevated
+import fuse_state
+import silent_driver
+from driver import DRIVER_STEPS, launch_silent_install, launch_zadig_elevated
 from paths import web_dist
-from probe import controller_info, probe_state, winusb_accessible
+from probe import (
+    controller_info,
+    driver_inf_details,
+    probe_state,
+    sdp_driver_infos_from_pnputil,
+    sdp_driver_services,
+    winusb_accessible,
+)
+from version import APP_VERSION
 
 app = FastAPI(title="Stadia Flasher")
 
 DIST = web_dist()
 
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "stadia-flasher"
+DEBUG_LOG = UPLOAD_DIR / "last-run.log"
+
+_DESKTOP = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+if not _DESKTOP.is_dir():  # OneDrive redirect / unusual profile
+    _DESKTOP = Path.home()
+_LOG_LOCK = threading.Lock()
+_LOG_BUFFER: list[str] = []
+
+
+def _append_log(text: str) -> None:
+    """Buffer a timestamped line and mirror it to the temp debug log."""
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{text}"
+    with _LOG_LOCK:
+        _LOG_BUFFER.append(line)
+        try:
+            DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with DEBUG_LOG.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass
+
+
+def _export_desktop_log() -> Path:
+    """Write the buffered session log to Desktop when the user asks for it."""
+    now = datetime.datetime.now()
+    stamp = now.strftime("%Y%m%d_%H%M%S") + f"_{now.microsecond // 1000:03d}"
+    path = _DESKTOP / f"日志{stamp}_{APP_VERSION}.txt"
+    with _LOG_LOCK:
+        lines = list(_LOG_BUFFER)
+        lines.append(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t=== 导出桌面日志: {path} ===")
+        try:
+            _DESKTOP.mkdir(parents=True, exist_ok=True)
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return path
+
+
+_append_log("=== 程序启动 ===")
+_append_log(f"版本: {APP_VERSION}")
+_append_log(f"平台: {platform.platform()} | Python: {platform.python_version()}")
+_append_log("点击左上角图标可导出桌面日志")
 
 # Task state must be process-wide, not per WebSocket. A WebView reload used to
 # create a second connection with busy=False while the first flash was running.
@@ -45,6 +99,7 @@ def _begin_task() -> bool:
             return False
         _TASK_BUSY = True
         _TASK_CANCEL.clear()
+        _append_log("=== 任务开始 ===")
         return True
 
 
@@ -66,6 +121,12 @@ def default_backup_path(partition: str) -> Path:
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     return {"ok": True, "dist": str(DIST), "exists": DIST.exists()}
+
+
+@app.post("/api/export-log")
+async def export_log() -> dict[str, Any]:
+    path = await asyncio.to_thread(_export_desktop_log)
+    return {"ok": True, "path": str(path)}
 
 
 @app.get("/api/status")
@@ -129,7 +190,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
     outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     def emit(kind: str, data: object) -> None:
+        _append_log(f"{kind}\t{data}")
         loop.call_soon_threadsafe(outbox.put_nowait, {"type": kind, "data": data})
+
+    emit("log", "WebSocket 已连接")
 
     async def sender() -> None:
         while True:
@@ -157,6 +221,30 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await outbox.put({"type": "state", "data": st})
             await asyncio.sleep(1.0)
 
+    async def emit_driver_check() -> None:
+        """One driver probe, shared by the toolbar button and post-install check."""
+        if _task_busy():
+            emit("log", "驱动检测跳过：已有任务占用设备")
+            await outbox.put({"type": "driver_ok", "data": None})
+            return
+        state = await asyncio.to_thread(probe_state)
+        services = await asyncio.to_thread(sdp_driver_services)
+        pnputil = await asyncio.to_thread(sdp_driver_infos_from_pnputil)
+        emit("log", f"SDP 驱动服务: {services}")
+        emit("log", f"PNPUtil 驱动: {pnputil}")
+        infs = sorted(
+            {
+                str(item.get("inf") or "")
+                for item in services + pnputil
+                if item.get("inf")
+            }
+        )
+        for inf in infs:
+            emit("log", f"INF {inf}: {driver_inf_details(inf)}")
+        ok = await asyncio.to_thread(winusb_accessible, state, services + pnputil)
+        emit("log", f"驱动检测结果：{ok}")
+        await outbox.put({"type": "driver_ok", "data": ok})
+
     def friendly_error(exc: Exception) -> str:
         msg = str(exc)
         if type(exc).__name__ == "USBError" or "Input/Output Error" in msg:
@@ -171,11 +259,20 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await outbox.put({"type": "error", "data": "已有任务在进行"})
             return
         try:
-            result = await asyncio.to_thread(flasher.flash, fid, emit)
+            result = await asyncio.to_thread(flasher.flash, fid, emit, _TASK_CANCEL)
+            emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
+        except flasher.FlashCancelled as exc:
+            emit("log", f"[取消] {exc}")
+            await outbox.put({"type": "cancelled", "data": str(exc)})
+        except flasher.FuseRequired as exc:
+            emit("log", f"[需要烧熔丝] {exc}")
+            await outbox.put({"type": "fuse_required", "data": str(exc)})
         except flasher.FlashError as exc:
+            emit("log", f"[错误] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": str(exc)})
         except Exception as exc:  # noqa: BLE001
+            emit("log", f"[异常] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": friendly_error(exc)})
         finally:
             _end_task()
@@ -185,11 +282,20 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await outbox.put({"type": "error", "data": "已有任务在进行"})
             return
         try:
-            result = await asyncio.to_thread(flasher.flash_file, path, emit)
+            result = await asyncio.to_thread(flasher.flash_file, path, emit, _TASK_CANCEL)
+            emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
+        except flasher.FlashCancelled as exc:
+            emit("log", f"[取消] {exc}")
+            await outbox.put({"type": "cancelled", "data": str(exc)})
+        except flasher.FuseRequired as exc:
+            emit("log", f"[需要烧熔丝] {exc}")
+            await outbox.put({"type": "fuse_required", "data": str(exc)})
         except flasher.FlashError as exc:
+            emit("log", f"[错误] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": str(exc)})
         except Exception as exc:  # noqa: BLE001
+            emit("log", f"[异常] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": friendly_error(exc)})
         finally:
             _end_task()
@@ -208,11 +314,143 @@ async def ws_endpoint(ws: WebSocket) -> None:
             )
             await outbox.put({"type": "backup_done", "data": result})
         except backup_mod.BackupCancelled as exc:
+            emit("log", f"[取消备份] {exc}")
             await outbox.put({"type": "backup_cancelled", "data": str(exc)})
         except Exception as exc:  # noqa: BLE001
+            emit("log", f"[备份异常] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": friendly_error(exc)})
         finally:
             _end_task()
+
+    async def do_check_fuse() -> None:
+        if not _begin_task():
+            await outbox.put(
+                {"type": "fuse_status", "data": {"burned": None, "note": "已有任务在进行，稍后再检查"}}
+            )
+            return
+        try:
+            result = await asyncio.to_thread(flasher.check_fuse, emit)
+            await outbox.put({"type": "fuse_status", "data": result})
+        except Exception as exc:  # noqa: BLE001
+            emit("log", f"[熔丝检查异常] {type(exc).__name__}: {exc}")
+            await outbox.put(
+                {"type": "fuse_status", "data": {"burned": None, "note": str(exc)}}
+            )
+        finally:
+            _end_task()
+
+    async def do_burn_fuse() -> None:
+        if not _begin_task():
+            await outbox.put({"type": "error", "data": "已有任务在进行"})
+            return
+        try:
+            result = await asyncio.to_thread(flasher.burn_fuse, emit)
+            await outbox.put({"type": "fuse_done", "data": result})
+        except flasher.FlashError as exc:
+            emit("log", f"[烧熔丝错误] {type(exc).__name__}: {exc}")
+            await outbox.put({"type": "error", "data": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            emit("log", f"[烧熔丝异常] {type(exc).__name__}: {exc}")
+            await outbox.put({"type": "error", "data": friendly_error(exc)})
+        finally:
+            _end_task()
+
+    async def do_install_driver() -> None:
+        """Elevate a helper to install the bundled WinUSB driver, then re-probe."""
+        if not _begin_task():
+            await outbox.put(
+                {
+                    "type": "driver_install",
+                    "data": {
+                        "phase": "done",
+                        "ok": False,
+                        "note": "已有任务在进行，稍后再装驱动",
+                        "log": [],
+                    },
+                }
+            )
+            return
+        success = False
+        try:
+            ok, note = await asyncio.to_thread(launch_silent_install)
+            emit("log", f"[静默装驱动] {note}")
+            await outbox.put(
+                {
+                    "type": "driver_install",
+                    "data": {
+                        "phase": "starting",
+                        "ok": ok,
+                        "note": note,
+                        "steps": DRIVER_STEPS,
+                    },
+                }
+            )
+            if not ok:
+                await outbox.put(
+                    {
+                        "type": "driver_install",
+                        "data": {
+                            "phase": "done",
+                            "ok": False,
+                            "note": note,
+                            "log": [],
+                        },
+                    }
+                )
+                return
+
+            deadline = time.monotonic() + 150
+            result = None
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.5)
+                result = await asyncio.to_thread(silent_driver.read_status)
+                if result is not None:
+                    break
+
+            if result is None:
+                note = "驱动安装超时，请打开 Zadig 手动安装"
+                emit("log", f"[静默装驱动] {note}")
+                await outbox.put(
+                    {
+                        "type": "driver_install",
+                        "data": {
+                            "phase": "done",
+                            "ok": False,
+                            "note": note,
+                            "log": [],
+                        },
+                    }
+                )
+                return
+
+            log_lines = [str(line) for line in result.get("log", [])]
+            for line in log_lines:
+                emit("log", f"[静默装驱动] {line}")
+            success = bool(result.get("ok"))
+            note = (
+                "WinUSB 驱动已安装，正在重新检测"
+                if success
+                else "安装命令报告异常，正在实测设备是否已可访问"
+            )
+            await outbox.put(
+                {
+                    "type": "driver_install",
+                    "data": {
+                        "phase": "done",
+                        "ok": success,
+                        "note": note,
+                        "log": log_lines,
+                    },
+                }
+            )
+        finally:
+            _end_task()
+
+        # Verify against the real device every time, not just when the shell
+        # commands returned 0: pnputil can report "no more items" or a benign
+        # failure while the driver is actually bound and working.
+        await asyncio.sleep(1.0)
+        await emit_driver_check()
 
     async def reader() -> None:
         while True:
@@ -222,7 +460,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             except Exception:
                 continue
             cmd = msg.get("cmd")
-            if cmd == "flash":
+            emit("log", f"收到命令: {cmd} {json.dumps(msg, ensure_ascii=False)[:400]}")
+            if cmd == "client_log":
+                emit("log", f"前端阶段: {msg.get('phase')}")
+            elif cmd == "flash":
                 asyncio.create_task(do_flash(int(msg.get("firmware", 1))))
             elif cmd == "flash_file":
                 asyncio.create_task(do_flash_file(str(msg.get("path"))))
@@ -230,6 +471,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 part = str(msg.get("partition", "b"))
                 path = str(msg.get("path") or default_backup_path(part))
                 asyncio.create_task(do_backup(part, path))
+            elif cmd == "check_fuse":
+                asyncio.create_task(do_check_fuse())
+            elif cmd == "burn_fuse":
+                asyncio.create_task(do_burn_fuse())
+            elif cmd == "reset_fuse_state":
+                fuse_state.reset()
+                await outbox.put({"type": "log", "data": "已清除本次会话的熔丝状态缓存"})
             elif cmd == "cancel":
                 _TASK_CANCEL.set()
                 await outbox.put({"type": "log", "data": "已请求取消，正在停止…"})
@@ -238,9 +486,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await outbox.put(
                     {"type": "driver", "data": {"ok": ok, "note": note, "steps": DRIVER_STEPS}}
                 )
+            elif cmd == "install_driver":
+                asyncio.create_task(do_install_driver())
             elif cmd == "check_driver":
-                ok = await asyncio.to_thread(winusb_accessible)
-                await outbox.put({"type": "driver_ok", "data": ok})
+                asyncio.create_task(emit_driver_check())
             elif cmd == "info":
                 info = await asyncio.to_thread(controller_info)
                 await outbox.put({"type": "info", "data": info})

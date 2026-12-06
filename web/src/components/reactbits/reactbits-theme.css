@@ -9,11 +9,21 @@
     box-shadow 0.35s ease,
     background-color 0.35s ease;
   will-change: transform;
+  /* Force GPU compositing so WebView2 rasterises the rounded corners smoothly. */
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .spotlight-card.app-card {
-  padding: 0.9rem;
+  padding: 0.6rem 0.75rem;
   border-radius: 1rem;
+  /* Native border antialiases cleanly on rounded corners; the mask-xor
+     pseudo-border in SpotlightCard.css renders jagged edges in WebView2. */
+  border: 1px solid var(--spotlight-card-border);
+}
+.spotlight-card.app-card .spotlight-card__border,
+.spotlight-card.app-card .spotlight-card__edge {
+  display: none;
 }
 
 .spotlight-card.app-card:hover {

@@ -11,9 +11,43 @@ import sys
 import threading
 import time
 
-import uvicorn
 
-from api import app
+class _NullStream:
+    """Stand-in for std streams in PyInstaller windowed builds.
+
+    With ``console=False`` PyInstaller sets sys.stdout/stderr/stdin to None.
+    uvicorn's default formatter calls ``sys.stderr.isatty()`` and crashes with
+    ``AttributeError: 'NoneType' object has no attribute 'isatty'``.
+    """
+
+    encoding = "utf-8"
+
+    def write(self, s: str) -> int:
+        return len(s)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        return -1
+
+    def read(self, *_args: object) -> str:
+        return ""
+
+    def readline(self, *_args: object) -> str:
+        return ""
+
+
+if getattr(sys, "frozen", False):
+    for _stream in ("stdin", "stdout", "stderr"):
+        if getattr(sys, _stream) is None:
+            setattr(sys, _stream, _NullStream())
+
+# uvicorn / api are imported inside main() so the elevated --install-driver
+# path never needs to boot (or even import) the web stack.
 
 
 # Kept at module level so pywebview never serialises the Window object when it
@@ -55,10 +89,41 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="HTTP only, no window")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument(
+        "--install-driver",
+        action="store_true",
+        help="elevated silent WinUSB install; no server, no window",
+    )
+    ap.add_argument(
+        "--driver-status", default="", help="JSON status file for --install-driver"
+    )
     args = ap.parse_args()
 
+    if args.install_driver:
+        import json  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
+
+        import silent_driver  # noqa: PLC0415
+
+        result = silent_driver.install_all()
+        if args.driver_status:
+            try:
+                target = Path(args.driver_status)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps(result, ensure_ascii=False), encoding="utf-8"
+                )
+            except OSError:
+                pass
+        return 0 if result.get("ok") else 2
+
+    import uvicorn  # noqa: PLC0415  (stream shim installed at import time)
+    from api import app  # noqa: PLC0415
+
     port = args.port or free_port()
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="warning", log_config=None
+    )
     server = uvicorn.Server(config)
 
     thread = threading.Thread(target=server.run, daemon=True)

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -14,14 +15,18 @@ import Magnet from './components/reactbits/Magnet'
 import SpotlightCard from './components/reactbits/SpotlightCard'
 import './components/reactbits/reactbits-theme.css'
 import { ShinyButton } from './components/ShinyButton'
-import { useFlasher } from './hooks/useFlasher'
+import { PREVIEW_PHASES, useFlasher } from './hooks/useFlasher'
 import { cn } from './lib/utils'
 import { windowControls } from './lib/windowControls'
+import { APP_VERSION } from './version'
 import imgUnplug from './assets/unlock/unplug.svg'
 import imgPlugMenu from './assets/unlock/plug-menu.svg'
 import imgFourButtons from './assets/unlock/four-buttons.svg'
 import imgVerify from './assets/unlock/verify.svg'
 import appMark from './assets/app-mark.png'
+import zadigListAll from './assets/driver/zadig-list-all.jpg'
+import zadigSelectDevice from './assets/driver/zadig-select-device.jpg'
+import zadigReinstall from './assets/driver/zadig-reinstall.jpg'
 
 type Firmware = {
   id: number
@@ -30,7 +35,12 @@ type Firmware = {
   desc: string
   becomes: string
   tint: string
+  platform?: string
+  features: string[]
 }
+
+// All three builds share the same feature set.
+const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区']
 
 const FIRMWARES: Firmware[] = [
   {
@@ -40,22 +50,27 @@ const FIRMWARES: Firmware[] = [
     desc: '有线和蓝牙共用一条曲线，外圈接近正圆',
     becomes: '045E:028E · Xbox 360',
     tint: '66, 133, 244',
+    platform: 'Xbox 固件',
+    features: COMMON_FEATURES,
   },
   {
     id: 2,
     name: '方形去死区',
-    tag: '原厂手感',
-    desc: '去死区但保留原厂方形包络，对角可到 1.41',
+    tag: '方形包络',
+    desc: '去死区但保留方形包络，对角可到 1.41',
     becomes: '045E:028E · Xbox 360',
     tint: '251, 188, 4',
+    platform: 'Xbox 固件',
+    features: COMMON_FEATURES,
   },
   {
     id: 3,
     name: 'Stadia 模式',
-    tag: '1000Hz',
-    desc: '不变 Xbox，有线 250/500/1000Hz，双链路去死区',
+    tag: '原版固件',
+    desc: '修改版 Stadia 固件，在原版固件上解锁功能',
     becomes: '18D1:9400 · Stadia',
     tint: '234, 67, 53',
+    features: COMMON_FEATURES,
   },
 ]
 
@@ -144,10 +159,10 @@ function WinIcon({ kind }: { kind: 'min' | 'max' | 'restore' | 'close' }) {
 function MagButton(props: ComponentProps<typeof ShinyButton>) {
   return (
     <Magnet
-      padding={72}
-      magnetStrength={1.7}
-      maxOffset={10}
-      spring={{ stiffness: 260, damping: 15, mass: 0.65 }}
+      padding={36}
+      magnetStrength={2.6}
+      maxOffset={4}
+      spring={{ stiffness: 220, damping: 22, mass: 0.8 }}
       wrapperClassName="inline-flex"
       innerClassName="inline-flex"
     >
@@ -240,6 +255,63 @@ function StepRail({ active }: { active: number }) {
   )
 }
 
+const PREVIEW_LABELS: Record<string, string> = {
+  idle: '初始',
+  sdp: 'SDP 指引',
+  driver_check: '驱动检查',
+  driver_missing: '驱动安装',
+  fuse_check: '熔丝检查',
+  fuse: '芯片熔丝',
+  firmware: '选择固件',
+  flashing: '正在刷写',
+  backup: '备份进度',
+  confirm_image: '确认镜像',
+  done: '完成',
+  error: '中断',
+  backup_tool: '备份工具页',
+}
+
+function PreviewSwitcher() {
+  const current = new URLSearchParams(window.location.search).get('preview') ?? ''
+  const go = (key: string) => {
+    const url = new URL(window.location.href)
+    url.searchParams.set('preview', key)
+    window.location.href = url.toString()
+  }
+  return (
+    <div className="fixed bottom-4 right-4 z-[999] w-[240px] rounded-xl border border-stadia-blue/30 bg-[#0d1118]/95 p-3 shadow-2xl backdrop-blur">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-mono text-[10px] uppercase tracking-[.18em] text-stadia-blue">
+          页面预览
+        </span>
+        <button
+          type="button"
+          onClick={() => go('idle')}
+          className="text-[10px] text-mist-500 hover:text-mist-200"
+        >
+          重置
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {[...PREVIEW_PHASES, 'backup_tool'].map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => go(key)}
+            className={`rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors ${
+              current === key
+                ? 'border-stadia-blue/60 bg-stadia-blue/20 text-stadia-blue'
+                : 'border-white/10 text-mist-400 hover:bg-white/[.06]'
+            }`}
+          >
+            {PREVIEW_LABELS[key] ?? key}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function FirmwareCard({
   fw,
   selected,
@@ -263,10 +335,10 @@ function FirmwareCard({
 
   return (
     <Magnet
-      padding={48}
-      magnetStrength={0.9}
-      maxOffset={5}
-      spring={{ stiffness: 200, damping: 18, mass: 0.8 }}
+      padding={28}
+      magnetStrength={1.6}
+      maxOffset={3}
+      spring={{ stiffness: 200, damping: 22, mass: 0.9 }}
       wrapperClassName="w-full"
       innerClassName="w-full"
     >
@@ -296,9 +368,9 @@ function FirmwareCard({
           } as CSSProperties
         }
       >
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="text-[15px] font-medium text-mist-100">{fw.name}</span>
-          <span className="rounded-md border border-white/10 bg-white/[.05] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-mist-400">
+        <div className="mb-1 flex items-center gap-2">
+          <span className="text-[14px] font-medium text-mist-100">{fw.name}</span>
+          <span className="rounded border border-white/10 bg-white/[.05] px-1.5 py-px font-mono text-[9.5px] uppercase tracking-wide text-mist-400">
             {fw.tag}
           </span>
           {selected && (
@@ -312,8 +384,30 @@ function FirmwareCard({
             />
           )}
         </div>
-        <p className="text-[12.5px] leading-relaxed text-mist-400">{fw.desc}</p>
-        <p className="mt-2.5 font-mono text-[11px] text-mist-500">{fw.becomes}</p>
+        <p className="text-[12px] leading-snug text-mist-400">{fw.desc}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {fw.platform && (
+            <span
+              className="rounded border px-1.5 py-px font-mono text-[9.5px] uppercase tracking-wide"
+              style={{
+                borderColor: `rgba(${fw.tint}, 0.4)`,
+                color: `rgb(${fw.tint})`,
+                background: `rgba(${fw.tint}, 0.08)`,
+              }}
+            >
+              {fw.platform}
+            </span>
+          )}
+          {fw.features.map((feature) => (
+            <span
+              key={feature}
+              className="rounded border border-white/10 bg-white/[.04] px-1.5 py-px font-mono text-[9.5px] text-mist-400"
+            >
+              {feature}
+            </span>
+          ))}
+        </div>
+        <p className="mt-1.5 font-mono text-[10.5px] text-mist-500">{fw.becomes}</p>
       </SpotlightCard>
     </Magnet>
   )
@@ -339,6 +433,24 @@ export default function App() {
   const f = useFlasher()
   const [selected, setSelected] = useState(1)
   const [maximized, setMaximized] = useState(false)
+  const [fuseChoice, setFuseChoice] = useState<'skip' | 'fuse'>('skip')
+  const [fuseAck, setFuseAck] = useState(false)
+  const [exportedLog, setExportedLog] = useState('')
+  const [toolPage, setToolPage] = useState<'none' | 'backup'>(
+    () =>
+      new URLSearchParams(window.location.search).get('preview') === 'backup_tool'
+        ? 'backup'
+        : 'none',
+  )
+
+  useEffect(() => {
+    if (
+      f.phase === 'backup' ||
+      f.phase === 'confirm_image' ||
+      f.phase === 'flashing'
+    )
+      setToolPage('none')
+  }, [f.phase])
   const fileRef = useRef<HTMLInputElement>(null)
 
   const toggleMaximize = () => {
@@ -355,8 +467,15 @@ export default function App() {
 
   const activeStep = useMemo(() => {
     if (f.phase === 'idle') return 0
-    if (f.phase === 'sdp') return 1
-    if (f.phase === 'firmware') return 2
+    if (
+      f.phase === 'sdp' ||
+      f.phase === 'driver_check' ||
+      f.phase === 'driver_missing' ||
+      f.phase === 'fuse_check' ||
+      f.phase === 'fuse'
+    )
+      return 1
+    if (f.phase === 'firmware' || f.phase === 'confirm_image' || f.phase === 'backup') return 2
     return 3
   }, [f.phase])
 
@@ -364,8 +483,30 @@ export default function App() {
   const inSdp = ['sdp_fused', 'sdp_unfused', 'sdp_unknown', 'flashloader'].includes(
     f.probe?.state ?? '',
   )
+  const activeUnlockStep =
+    f.probe?.state === 'stadia_boot'
+      ? 3
+      : f.probe?.state === 'none'
+        ? 2
+        : 1
+  const toolReady =
+    f.connected &&
+    ['sdp_fused', 'sdp_unfused', 'sdp_unknown'].includes(f.probe?.state ?? '') &&
+    f.phase !== 'flashing' &&
+    f.phase !== 'backup' &&
+    f.phase !== 'done'
   const doneLabel =
     f.doneInfo?.state?.label ?? f.doneInfo?.becomes ?? FIRMWARES[selected - 1]?.becomes ?? ''
+
+  const exportLog = async () => {
+    try {
+      const res = await fetch('/api/export-log', { method: 'POST' })
+      const data = (await res.json()) as { ok: boolean; path: string }
+      if (data.ok) setExportedLog(data.path)
+    } catch {
+      // The Desktop file is created by the local service; ignore UI errors.
+    }
+  }
 
   return (
     <div className="no-drag relative isolate h-full overflow-hidden">
@@ -395,10 +536,19 @@ export default function App() {
         className="pywebview-drag-region relative flex h-11 shrink-0 select-none items-center justify-between bg-gradient-to-b from-ink-950/80 via-ink-950/35 to-transparent pl-3 pr-0"
       >
         <div className="flex items-center gap-2.5">
-          <img src={appMark} alt="" className="h-6 w-6 object-contain" />
+          <img
+            src={appMark}
+            alt="导出桌面日志"
+            title="点击导出桌面日志"
+            onClick={(e) => {
+              e.stopPropagation()
+              void exportLog()
+            }}
+            className="h-6 w-6 cursor-pointer object-contain"
+          />
           <div className="flex items-baseline gap-2">
             <span className="text-[12.5px] font-medium text-mist-200">Stadia 刷机助手</span>
-            <span className="font-mono text-[9.5px] text-mist-600">v1.0.2</span>
+            <span className="font-mono text-[9.5px] text-mist-600">{APP_VERSION}</span>
           </div>
         </div>
 
@@ -415,11 +565,13 @@ export default function App() {
                   ? 'bad'
                   : f.phase === 'done'
                     ? 'ok'
-                    : f.phase === 'error'
-                      ? 'bad'
-                      : f.phase === 'idle'
-                        ? 'idle'
-                        : 'live'
+                      : f.phase === 'error'
+                        ? 'bad'
+                        : f.probe?.state === 'xbox_bt_paired'
+                          ? 'idle'
+                          : f.phase === 'idle'
+                            ? 'idle'
+                            : 'live'
               }
             />
             {!f.connected ? '服务未连接' : f.probe?.label ?? '检测中'}
@@ -461,17 +613,53 @@ export default function App() {
       </header>
 
       <main className="flex min-h-0 flex-1">
-        <aside className="hidden w-[248px] shrink-0 flex-col justify-between border-r border-white/[.06] p-5 md:flex">
+        <aside className="hidden w-[190px] shrink-0 flex-col justify-between border-r border-white/[.06] p-4 md:flex">
           <div>
             <div className="mb-4 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
               流程
             </div>
             <StepRail active={activeStep} />
+            <div className="mt-5">
+              <div className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                工具
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Magnet
+                  padding={10}
+                  magnetStrength={1.2}
+                  maxOffset={2}
+                  spring={{ stiffness: 180, damping: 24, mass: 0.9 }}
+                  wrapperClassName="w-full"
+                  innerClassName="w-full"
+                >
+                  <button
+                    type="button"
+                    disabled={!toolReady}
+                    title={toolReady ? '备份或刷入本地镜像' : '请先进入 SDP'}
+                    onClick={() => setToolPage('backup')}
+                    className="w-full rounded-lg border border-white/10 px-3 py-2 text-left text-[12px] text-mist-400 transition-colors hover:bg-white/[.05] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    备份与镜像刷写入
+                  </button>
+                </Magnet>
+                {!toolReady && (
+                  <p className="mt-1 flex items-start gap-1.5 rounded-lg border border-warn/30 bg-warn/[.08] px-2 py-1.5 text-[11px] leading-relaxed text-warn">
+                    <span aria-hidden="true">⚠</span>
+                    <span>需先进入 SDP 才能使用</span>
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
           <div className="space-y-2 text-[11.5px] leading-relaxed text-mist-600">
             <p>· 全程只有烧熔丝不可逆</p>
             <p>· 刷写中不要拔线、断电</p>
             {device?.serial && <p className="font-mono text-[10.5px]">SN {device.serial}</p>}
+            {exportedLog && (
+              <p className="break-all font-mono text-[10px] text-mist-600">
+                日志：{exportedLog}
+              </p>
+            )}
           </div>
         </aside>
 
@@ -479,13 +667,77 @@ export default function App() {
           <div className="min-h-0 flex-1 overflow-y-auto p-6">
             <AnimatePresence mode="wait">
               <motion.div
-                key={f.phase}
+                key={toolPage === 'backup' ? 'backup' : f.phase}
                 initial={{ opacity: 0, y: 18, scale: 0.97, filter: 'blur(7px)' }}
                 animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: -14, scale: 0.98, filter: 'blur(5px)' }}
                 transition={{ type: 'spring', stiffness: 220, damping: 24, mass: 0.85 }}
                 className="mx-auto flex h-full max-w-2xl flex-col"
               >
+                {toolPage === 'backup' ? (
+                  <div className="flex flex-1 flex-col justify-center">
+                    <div className="flex items-center justify-between">
+                      <BlurHeading
+                        text="备份与镜像刷写入"
+                        className="text-[22px] font-semibold tracking-tight"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setToolPage('none')}
+                        className="rounded-lg border border-white/10 px-3 py-1.5 text-[12px] text-mist-400 transition-colors hover:bg-white/[.05]"
+                      >
+                        返回
+                      </button>
+                    </div>
+                    <BlurCopy
+                      text="备份走受限 flashloader 逐字读，约 20 分钟 / 1MB，可随时取消。刷入本地镜像会先解析分区和目标，确认后再写。"
+                      className="mt-1.5 text-[13px] leading-relaxed text-mist-400"
+                    />
+                    <div className="mt-5 flex flex-wrap gap-2">
+                      <MagButton variant="ghost" onClick={() => f.startBackup('b')}>
+                        备份 App B（原厂）
+                      </MagButton>
+                      <MagButton variant="ghost" onClick={() => f.startBackup('a')}>
+                        备份 App A
+                      </MagButton>
+                      <MagButton variant="ghost" onClick={() => fileRef.current?.click()}>
+                        刷入本地镜像
+                      </MagButton>
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept=".bin"
+                        className="hidden"
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0]
+                          if (picked) void f.uploadImage(picked)
+                          e.target.value = ''
+                        }}
+                      />
+                    </div>
+                    {f.lastBackup && (
+                      <div className="mt-4 rounded-lg border border-ok/25 bg-ok/[.06] px-3 py-2 text-[11.5px] text-ok">
+                        <div className="flex items-center justify-between gap-3">
+                          <span>备份已保存</span>
+                          <button
+                            type="button"
+                            onClick={() => f.openFolder(f.lastBackup!.path)}
+                            className="rounded-md border border-ok/30 px-2 py-0.5 text-[11px] transition-colors hover:bg-ok/10"
+                          >
+                            打开所在文件夹
+                          </button>
+                        </div>
+                        <div className="mt-1 break-all font-mono text-[10.5px] opacity-80">
+                          {f.lastBackup.path}
+                        </div>
+                        <div className="mt-0.5 break-all font-mono text-[10px] opacity-60">
+                          SHA256 {f.lastBackup.sha256}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
                 {f.phase === 'idle' && (
                   <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
                     <GradientText
@@ -525,48 +777,70 @@ export default function App() {
                     />
 
                     <ol className="mt-5 space-y-3">
-                      {UNLOCK_STEPS.map((s, i) => (
-                        <li key={i}>
-                          <Magnet
-                            padding={36}
-                            magnetStrength={0.7}
-                            maxOffset={4}
-                            spring={{ stiffness: 180, damping: 20, mass: 0.9 }}
-                            wrapperClassName="w-full"
-                            innerClassName="w-full"
-                          >
-                            <SpotlightCard
-                              className="app-step flex items-center gap-4"
-                              spotlightColor="rgba(66,133,244,.16)"
-                              intensity={0.18}
-                              spotlightSize={260}
-                              borderGlow={0.3}
-                              proximity={120}
-                              ambient
-                              style={{ '--spotlight-card-surface': '#101014' } as CSSProperties}
+                      {UNLOCK_STEPS.map((s, i) => {
+                        const active = i + 1 === activeUnlockStep
+                        return (
+                          <li key={i}>
+                            <Magnet
+                              padding={20}
+                              magnetStrength={1.4}
+                              maxOffset={2}
+                              spring={{ stiffness: 180, damping: 24, mass: 0.9 }}
+                              wrapperClassName="w-full"
+                              innerClassName="w-full"
                             >
-                              <img
-                                src={s.img}
-                                alt=""
-                                className="h-[84px] w-[112px] shrink-0 rounded-lg object-cover"
-                              />
-                              <div className="flex min-w-0 flex-col">
-                                <div className="flex items-center gap-2">
-                                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 font-mono text-[11px]">
-                                    {i + 1}
-                                  </span>
-                                  <span className="text-[13.5px] leading-snug text-mist-100">
-                                    {s.title}
-                                  </span>
+                              <SpotlightCard
+                                className={cn(
+                                  'app-step flex items-center gap-4',
+                                  active && 'border border-stadia-blue/50 bg-stadia-blue/[.08]',
+                                )}
+                                spotlightColor="rgba(66,133,244,.22)"
+                                intensity={active ? 0.3 : 0.18}
+                                spotlightSize={260}
+                                borderGlow={active ? 0.6 : 0.3}
+                                proximity={120}
+                                ambient
+                                style={
+                                  {
+                                    '--spotlight-card-surface': active ? '#16233a' : '#101014',
+                                  } as CSSProperties
+                                }
+                              >
+                                <img
+                                  src={s.img}
+                                  alt=""
+                                  className="h-[84px] w-[112px] shrink-0 rounded-lg object-cover"
+                                />
+                                <div className="flex min-w-0 flex-col">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={cn(
+                                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]',
+                                        active
+                                          ? 'bg-stadia-blue/25 text-stadia-blue'
+                                          : 'bg-white/10 text-mist-600',
+                                      )}
+                                    >
+                                      {i + 1}
+                                    </span>
+                                    <span className="text-[13.5px] leading-snug text-mist-100">
+                                      {s.title}
+                                    </span>
+                                    {active && (
+                                      <span className="rounded-full bg-stadia-blue/20 px-2 py-0.5 text-[10px] text-stadia-blue">
+                                        当前
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-1 text-[11.5px] leading-relaxed text-mist-500">
+                                    {s.note}
+                                  </div>
                                 </div>
-                                <div className="mt-1 text-[11.5px] leading-relaxed text-mist-500">
-                                  {s.note}
-                                </div>
-                              </div>
-                            </SpotlightCard>
-                          </Magnet>
-                        </li>
-                      ))}
+                              </SpotlightCard>
+                            </Magnet>
+                          </li>
+                        )
+                      })}
                     </ol>
 
                     <div className="mt-4 flex items-center gap-3 rounded-xl border border-stadia-blue/20 bg-stadia-blue/[.06] p-2.5 pl-3.5">
@@ -583,45 +857,6 @@ export default function App() {
                         className="h-[46px] w-[61px] shrink-0 rounded-md object-cover opacity-90"
                       />
                     </div>
-
-                    {f.driverState === 'missing' && (
-                      <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-warn/25 bg-warn/[.06] p-3">
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] text-warn">设备打不开：缺 WinUSB 驱动</div>
-                          <div className="mt-0.5 text-[11px] leading-relaxed text-mist-500">
-                            没有它就无法和手柄通讯。点右边会自动以管理员权限打开 Zadig。
-                          </div>
-                        </div>
-                        <MagButton onClick={f.installDriver}>一键装驱动</MagButton>
-                      </div>
-                    )}
-
-                    {f.driverState === 'launched' && (
-                      <div className="mt-3 rounded-xl border border-stadia-blue/25 bg-stadia-blue/[.06] p-3">
-                        <div className="text-[12.5px] text-mist-200">
-                          在 Zadig 里完成这三步，然后回来点「重新检测」
-                        </div>
-                        <ol className="mt-2 space-y-1.5">
-                          {f.driverSteps.map((s, i) => (
-                            <li key={i} className="flex gap-2 text-[11.5px] leading-relaxed text-mist-400">
-                              <span className="font-mono text-mist-600">{i + 1}.</span>
-                              <span>{s}</span>
-                            </li>
-                          ))}
-                        </ol>
-                        <div className="mt-2.5">
-                          <MagButton variant="ghost" onClick={f.recheckDriver}>
-                            我装好了，重新检测
-                          </MagButton>
-                        </div>
-                      </div>
-                    )}
-
-                    {f.driverState === 'ok' && (
-                      <div className="mt-3 flex items-center gap-2 text-[11.5px] text-ok">
-                        <span>✓</span> 驱动已就绪，设备可访问
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -635,7 +870,7 @@ export default function App() {
                       text="不确定就选第一个。刷完可以随时改用别的。"
                       className="mt-1.5 text-[13px] text-mist-400"
                     />
-                    <div className="mt-5 space-y-2.5">
+                    <div className="mt-4 space-y-2">
                       {FIRMWARES.map((fw) => (
                         <FirmwareCard
                           key={fw.id}
@@ -645,67 +880,6 @@ export default function App() {
                         />
                       ))}
                     </div>
-
-                    <SpotlightCard
-                      className="app-panel mt-6"
-                      spotlightColor="rgba(251,188,4,.20)"
-                      intensity={0.2}
-                      spotlightSize={300}
-                      borderGlow={0.3}
-                      proximity={100}
-                      ambient
-                      style={{ '--spotlight-card-surface': '#0e0e13' } as CSSProperties}
-                    >
-                      <div className="mb-2.5 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
-                        高级 · 备份与自定义镜像
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <MagButton variant="ghost" onClick={() => f.startBackup('b')}>
-                          备份 App B（原厂）
-                        </MagButton>
-                        <MagButton variant="ghost" onClick={() => f.startBackup('a')}>
-                          备份 App A
-                        </MagButton>
-                        <MagButton variant="ghost" onClick={() => fileRef.current?.click()}>
-                          刷入本地镜像
-                        </MagButton>
-                        <input
-                          ref={fileRef}
-                          type="file"
-                          accept=".bin"
-                          className="hidden"
-                          onChange={(e) => {
-                            const picked = e.target.files?.[0]
-                            if (picked) void f.uploadImage(picked)
-                            e.target.value = ''
-                          }}
-                        />
-                      </div>
-                      <p className="mt-2.5 text-[11px] leading-relaxed text-mist-600">
-                        备份走受限 flashloader 逐字读，约 20 分钟 / 1MB，可随时取消；
-                        备份文件直接存到「下载」文件夹。刷入本地镜像会先解析分区和目标，让你确认后再写。
-                      </p>
-                      {f.lastBackup && (
-                        <div className="mt-3 rounded-lg border border-ok/25 bg-ok/[.06] px-3 py-2 text-[11.5px] text-ok">
-                          <div className="flex items-center justify-between gap-3">
-                            <span>备份已保存</span>
-                            <button
-                              type="button"
-                              onClick={() => f.openFolder(f.lastBackup!.path)}
-                              className="rounded-md border border-ok/30 px-2 py-0.5 text-[11px] transition-colors hover:bg-ok/10"
-                            >
-                              打开所在文件夹
-                            </button>
-                          </div>
-                          <div className="mt-1 break-all font-mono text-[10.5px] opacity-80">
-                            {f.lastBackup.path}
-                          </div>
-                          <div className="mt-0.5 break-all font-mono text-[10px] opacity-60">
-                            SHA256 {f.lastBackup.sha256}
-                          </div>
-                        </div>
-                      )}
-                    </SpotlightCard>
                   </div>
                 )}
 
@@ -842,6 +1016,259 @@ export default function App() {
                   </div>
                 )}
 
+                {f.phase === 'driver_check' && (
+                  <div className="flex flex-1 flex-col items-center justify-center text-center">
+                    <motion.div
+                      className="mb-5 h-10 w-10 rounded-full border-2 border-white/10 border-t-stadia-blue"
+                      animate={{ rotate: 360 }}
+                      transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
+                    />
+                    <BlurHeading
+                      text="驱动检查"
+                      center
+                      className="text-[22px] font-semibold tracking-tight"
+                    />
+                    <BlurCopy
+                      text="正在检查 1FC9:0135 的 WinUSB 驱动…"
+                      center
+                      className="mt-2 max-w-md text-balance text-[13px] leading-relaxed text-mist-400"
+                    />
+                  </div>
+                )}
+
+                {f.phase === 'driver_missing' && (
+                  <div className="flex flex-1 flex-col items-center justify-center text-center">
+                    <BlurHeading
+                      text="驱动安装"
+                      center
+                      className="text-[22px] font-semibold tracking-tight"
+                    />
+                    <BlurCopy
+                      text="点「一键装驱动」自动装 WinUSB，弹窗点「是」即可，装完自动检测；失败再展开 Zadig 手动步骤。"
+                      center
+                      className="mt-2 max-w-2xl text-balance text-[13px] leading-relaxed text-mist-400"
+                    />
+                    <p className="mt-1 text-[12px] text-warn">
+                      SP Blank 和 FR Blank 两个节点都要装：烧熔丝后请再点一次。
+                    </p>
+                    {f.driverInstalling && (
+                      <div className="mt-3 flex items-center gap-2 text-[12px] text-stadia-blue">
+                        <motion.div
+                          className="h-3.5 w-3.5 rounded-full border-2 border-white/10 border-t-stadia-blue"
+                          animate={{ rotate: 360 }}
+                          transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
+                        />
+                        {f.driverInstallNote || '正在安装…'}
+                      </div>
+                    )}
+                    {!f.driverInstalling && f.driverInstallNote && (
+                      <p className="mt-2 text-[12px] text-mist-300">
+                        {f.driverInstallNote}
+                      </p>
+                    )}
+                    {!f.driverInstalling && f.driverInstallLog.length > 0 && (
+                      <div className="mt-2 max-h-20 w-full max-w-xl overflow-y-auto rounded-lg border border-white/[.06] bg-black/20 p-2 text-left font-mono text-[10.5px] leading-relaxed text-mist-500">
+                        {f.driverInstallLog.slice(-6).map((line, i) => (
+                          <div key={i}>{line}</div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <MagButton size="lg" onClick={f.installDriver} disabled={f.driverInstalling}>
+                        {f.driverInstalling ? '正在安装…' : '一键装驱动（自动）'}
+                      </MagButton>
+                      <MagButton variant="ghost" size="lg" onClick={f.recheckDriver}>
+                        重新检测
+                      </MagButton>
+                      <MagButton variant="ghost" size="lg" onClick={f.confirmDriverReady}>
+                        我确认已装，继续
+                      </MagButton>
+                    </div>
+                    <details className="mt-3 w-full max-w-3xl text-left">
+                      <summary className="cursor-pointer text-[12px] text-mist-500 hover:text-mist-300">
+                        自动安装失败？展开 Zadig 手动步骤
+                      </summary>
+                      <div className="mt-2 grid w-full grid-cols-3 gap-2">
+                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                          <img
+                            src={zadigListAll}
+                            alt="Zadig Options 菜单勾选 List All Devices"
+                            className="w-full rounded-lg border border-white/[.06]"
+                          />
+                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                            1. Options → List All Devices
+                          </figcaption>
+                        </figure>
+                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                          <img
+                            src={zadigSelectDevice}
+                            alt="Zadig 下拉框选择 FR Blank RT Family"
+                            className="w-full rounded-lg border border-white/[.06]"
+                          />
+                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                            2. 选 SP / FR Blank RT Family
+                          </figcaption>
+                        </figure>
+                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                          <img
+                            src={zadigReinstall}
+                            alt="Zadig 驱动选 WinUSB 并点 Reinstall Driver"
+                            className="w-full rounded-lg border border-white/[.06]"
+                          />
+                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                            3. WinUSB → Reinstall Driver
+                          </figcaption>
+                        </figure>
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={f.installDriverManual}
+                          className="rounded-lg border border-stadia-blue/40 bg-stadia-blue/10 px-3 py-1.5 text-[11.5px] text-mist-100 transition-colors hover:bg-stadia-blue/20"
+                        >
+                          打开 Zadig（手动）
+                        </button>
+                        <span className="text-[11px] text-mist-600">
+                          选 Interface 0，目标驱动必须 WinUSB
+                        </span>
+                      </div>
+                    </details>
+                  </div>
+                )}
+
+                {f.phase === 'fuse_check' && (
+                  <div className="flex flex-1 flex-col items-center justify-center text-center">
+                    <motion.div
+                      className="mb-5 h-10 w-10 rounded-full border-2 border-white/10 border-t-stadia-blue"
+                      animate={{ rotate: 360 }}
+                      transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
+                    />
+                    <BlurHeading
+                      text="芯片熔丝检查"
+                      center
+                      className="text-[22px] font-semibold tracking-tight"
+                    />
+                    <BlurCopy
+                      text="读取 SDP 设备产品名，判断 FIELD_RETURN 是否已烧。"
+                      center
+                      className="mt-2 max-w-md text-balance text-[13px] leading-relaxed text-mist-400"
+                    />
+                  </div>
+                )}
+
+                {f.phase === 'fuse' && (
+                  <div className="flex flex-1 flex-col items-center overflow-y-auto py-4 text-center">
+                    <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-xl text-danger">
+                      !
+                    </div>
+                    <BlurHeading
+                      text="芯片熔丝"
+                      center
+                      className="text-[22px] font-semibold tracking-tight"
+                    />
+                    <BlurCopy
+                      text={
+                        f.burningFuse
+                          ? '正在永久烧写 FIELD_RETURN 熔丝，设备会短暂断开重连，请勿拔线…'
+                          : (f.fuseRequired ?? '')
+                      }
+                      center
+                      className="mt-2 max-w-md text-balance text-[13px] leading-relaxed text-mist-400"
+                    />
+                    {f.burningFuse && (
+                      <motion.div
+                        className="mt-4 h-9 w-9 rounded-full border-2 border-white/10 border-t-danger"
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
+                      />
+                    )}
+                    <div className="mt-4 max-w-md rounded-xl border border-danger/30 bg-danger/[.06] p-4 text-left text-[12px] leading-relaxed text-mist-300">
+                      <p>· 这一步会永久烧掉 FIELD_RETURN eFuse，不可逆。</p>
+                      <p>· 烧完后原厂固件仍可刷回，但 eFuse 不能恢复。</p>
+                      <p>· 请选择是否现在烧熔丝。</p>
+                    </div>
+                    <div className="mt-4 grid w-full max-w-md grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={f.burningFuse}
+                        onClick={() => {
+                          setFuseChoice('skip')
+                          setFuseAck(false)
+                        }}
+                        className={`rounded-lg border px-3 py-2 text-[12px] transition-colors ${
+                          fuseChoice === 'skip'
+                            ? 'border-stadia-blue/50 bg-stadia-blue/10 text-mist-100'
+                            : 'border-white/10 text-mist-400 hover:bg-white/[.05]'
+                        }`}
+                      >
+                        暂不熔丝，先备份
+                      </button>
+                      <button
+                        type="button"
+                        disabled={f.burningFuse}
+                        onClick={() => setFuseChoice('fuse')}
+                        className={`rounded-lg border px-3 py-2 text-[12px] transition-colors ${
+                          fuseChoice === 'fuse'
+                            ? 'border-danger/50 bg-danger/10 text-danger'
+                            : 'border-white/10 text-mist-400 hover:bg-white/[.05]'
+                        }`}
+                      >
+                        现在烧熔丝（不可逆）
+                      </button>
+                    </div>
+                    <AnimatePresence initial={false}>
+                      {fuseChoice === 'fuse' && !f.burningFuse && (
+                        <motion.label
+                          initial={{ opacity: 0, height: 0, y: -6 }}
+                          animate={{ opacity: 1, height: 22, y: 0 }}
+                          exit={{ opacity: 0, height: 0, y: -6 }}
+                          transition={{ duration: 0.22, ease: 'easeOut' }}
+                          className="mt-3 flex items-center gap-2 overflow-hidden text-[12px] text-mist-400"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={fuseAck}
+                            onChange={(e) => setFuseAck(e.target.checked)}
+                            className="h-3.5 w-3.5 accent-danger"
+                          />
+                          我已了解 FIELD_RETURN 熔丝不可恢复
+                        </motion.label>
+                      )}
+                    </AnimatePresence>
+                    <div className="mt-4 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFuseChoice('skip')
+                          setFuseAck(false)
+                          f.reset()
+                        }}
+                        className="rounded-lg border border-white/10 px-4 py-2 text-[12px] text-mist-400 transition-colors hover:bg-white/[.05]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        disabled={f.burningFuse || (fuseChoice === 'fuse' && !fuseAck)}
+                        onClick={() => {
+                          if (f.burningFuse) return
+                          if (fuseChoice === 'fuse' && !fuseAck) return
+                          setFuseAck(false)
+                          if (fuseChoice === 'skip') f.skipFuse()
+                          else f.burnFuse()
+                        }}
+                        className={`rounded-lg border px-4 py-2 text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                          fuseChoice === 'fuse'
+                            ? 'border-danger/40 bg-danger/15 text-danger hover:bg-danger/25'
+                            : 'border-stadia-blue/40 bg-stadia-blue/10 text-mist-100 hover:bg-stadia-blue/20'
+                        }`}
+                      >
+                        {f.burningFuse ? '正在烧熔丝…' : '确认选择'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {f.phase === 'error' && (
                   <div className="flex flex-1 flex-col items-center justify-center text-center">
                     <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-2xl text-danger">
@@ -860,17 +1287,54 @@ export default function App() {
                     <p className="mt-2 text-[12px] text-mist-500">
                       手柄不会变砖：原厂固件仍在 App B，可重新进 SDP 再刷。
                     </p>
+                    {f.logs.some((line) => line.includes('Access denied')) && (
+                      <p className="mt-1 text-[12px] text-warn">
+                        USB 设备没权限：请点底部「一键装驱动」，给 1FC9:0135 装 WinUSB。
+                      </p>
+                    )}
+                    {f.driverState === 'launched' && (
+                      <div className="mt-3 w-full max-w-md rounded-xl border border-stadia-blue/25 bg-stadia-blue/[.06] p-3 text-left">
+                        <div className="text-[12.5px] text-mist-200">
+                          Zadig 里完成这三步，然后回来点「我装好了，重新检测」
+                        </div>
+                        <ol className="mt-2 space-y-1.5">
+                          {f.driverSteps.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-[11.5px] leading-relaxed text-mist-400">
+                              <span className="font-mono text-mist-600">{i + 1}.</span>
+                              <span>{s}</span>
+                            </li>
+                          ))}
+                        </ol>
+                        <div className="mt-2.5">
+                          <MagButton variant="ghost" onClick={f.recheckDriver}>
+                            我装好了，重新检测
+                          </MagButton>
+                          <MagButton variant="ghost" onClick={f.confirmDriverReady}>
+                            我确认已装 WinUSB，继续
+                          </MagButton>
+                        </div>
+                      </div>
+                    )}
+                    {f.driverState === 'ok' && (
+                      <div className="mt-3 flex items-center gap-2 text-[12px] text-ok">
+                        <span>✓</span> 驱动已就绪，点「重新开始」再刷一次
+                      </div>
+                    )}
+                    {f.driverInstalling && (
+                      <p className="mt-2 text-[12px] text-stadia-blue">
+                        {f.driverInstallNote || '正在静默安装 WinUSB 驱动…'}
+                      </p>
+                    )}
                   </div>
+                )}
+                  </>
                 )}
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {(f.phase === 'flashing' ||
-            f.phase === 'backup' ||
-            f.phase === 'done' ||
-            f.phase === 'error') && (
-            <div className="h-[168px] shrink-0 border-t border-white/[.06] p-4">
+          {(f.phase === 'done' || f.phase === 'error') && (
+            <div className="h-[96px] shrink-0 border-t border-white/[.06] p-3">
               <LogPanel lines={f.logs} />
             </div>
           )}
@@ -886,6 +1350,7 @@ export default function App() {
               {f.phase === 'done' && 'All good'}
               {f.phase === 'error' && 'Aborted'}
             </div>
+            {toolPage === 'none' && (
             <div className="flex gap-2">
               {f.phase === 'idle' && (
                 <MagButton size="lg" onClick={f.start}>
@@ -927,15 +1392,31 @@ export default function App() {
                 </>
               )}
               {(f.phase === 'done' || f.phase === 'error') && (
-                <MagButton variant="ghost" size="lg" onClick={f.reset}>
-                  {f.phase === 'done' ? '再刷一台' : '重新开始'}
-                </MagButton>
+                <>
+                  {f.phase === 'error' && (
+                    <MagButton size="lg" onClick={f.installDriver} disabled={f.driverInstalling}>
+                      {f.driverInstalling ? '正在安装…' : '一键装驱动'}
+                    </MagButton>
+                  )}
+                  <MagButton
+                    variant="ghost"
+                    size="lg"
+                    onClick={() => {
+                      if (f.phase === 'done') f.clearFuseBurned()
+                      f.reset()
+                    }}
+                  >
+                    {f.phase === 'done' ? '再刷一台' : '重新开始'}
+                  </MagButton>
+                </>
               )}
             </div>
+            )}
           </footer>
         </section>
       </main>
       </div>
+      {new URLSearchParams(window.location.search).has('preview') && <PreviewSwitcher />}
     </div>
   )
 }

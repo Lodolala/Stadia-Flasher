@@ -2,6 +2,10 @@
 """One-file build: front-end bundle + python backend + vendored firmware/tools."""
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_all
+
+keystone_datas, keystone_binaries, keystone_hiddenimports = collect_all("keystone")
+
 HERE = Path(SPECPATH)              # flasher-app/build
 APP = HERE.parent                  # flasher-app
 VENDOR = HERE / "vendor"
@@ -11,13 +15,14 @@ WEB = APP / "web" / "dist"
 a = Analysis(
     [str(APP / "server" / "run.py")],
     pathex=[str(APP / "server")],
-    binaries=[],
+    binaries=keystone_binaries,
     datas=[
         (str(WEB), "web"),
         (str(VENDOR), "vendor"),
         (str(TOOLS), "tools"),
-    ],
-    hiddenimports=[
+        (str(HERE / "driver"), "driver"),
+    ] + keystone_datas,
+    hiddenimports=keystone_hiddenimports + [
         # uvicorn resolves these by string at runtime
         "uvicorn.logging",
         "uvicorn.loops",
@@ -56,6 +61,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
+    compress=False,
     upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,

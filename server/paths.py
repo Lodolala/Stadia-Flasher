@@ -46,6 +46,13 @@ def tools_dir() -> Path:
     return resource_root() / "Stadia手柄刷写离线包" / "工具"
 
 
+def driver_dir() -> Path:
+    """Bundled libwdi INF/CAT/cert packages for silent WinUSB install."""
+    if FROZEN:
+        return resource_root() / "driver"
+    return Path(__file__).resolve().parents[1] / "build" / "driver"
+
+
 def python_exe() -> str:
     """The interpreter used to run the stadiatool scripts."""
     return sys.executable
