@@ -1177,7 +1177,7 @@ export default function App() {
                     />
                     {f.burningFuse && (
                       <motion.div
-                        className="mt-4 h-9 w-9 rounded-full border-2 border-white/10 border-t-danger"
+                        className="mt-4 h-9 w-9 shrink-0 rounded-full border-2 border-white/10 border-t-danger"
                         animate={{ rotate: 360 }}
                         transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
                       />

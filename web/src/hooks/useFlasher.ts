@@ -34,6 +34,7 @@ export type Phase =
   | 'driver_missing'
   | 'fuse_check'
   | 'fuse'
+  | 'fuse_burning'
 
 export type BackupProgress = { done: number; total: number; rate_kb: number; eta_s: number }
 
@@ -44,6 +45,7 @@ export const PREVIEW_PHASES: Phase[] = [
   'driver_missing',
   'fuse_check',
   'fuse',
+  'fuse_burning',
   'firmware',
   'flashing',
   'backup',
@@ -730,7 +732,7 @@ export function useFlasher() {
   return {
     probe: previewPhase ? previewProbe : probe,
     connected: previewPhase ? true : connected,
-    phase: previewPhase ?? phase,
+    phase: previewPhase === 'fuse_burning' ? 'fuse' : (previewPhase ?? phase),
     progress: previewPhase === 'flashing' ? 60 : progress,
     logs,
     error: previewPhase === 'error' ? '演示：刷写被中断，可以从头再试一次。' : error,
@@ -743,11 +745,13 @@ export function useFlasher() {
     pendingImage:
       previewPhase === 'confirm_image' ? previewImage : pendingImage,
     doneInfo,
-    burningFuse,
+    burningFuse: previewPhase === 'fuse_burning' ? true : burningFuse,
     fuseRequired:
       previewPhase === 'fuse'
         ? '演示：检测到 FIELD_RETURN 未烧，请选择是否现在烧熔丝。'
-        : fuseRequired,
+        : previewPhase === 'fuse_burning'
+          ? '演示：正在烧写 FIELD_RETURN 熔丝…'
+          : fuseRequired,
     start,
     flash,
     startBackup,
