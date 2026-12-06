@@ -36,6 +36,7 @@ type Firmware = {
   tint: string
   platform?: string
   features: string[]
+  badge?: string
 }
 
 // All three builds share the same feature set.
@@ -51,6 +52,7 @@ const FIRMWARES: Firmware[] = [
     tint: '66, 133, 244',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
+    badge: 'Xbox设备名',
   },
   {
     id: 2,
@@ -61,6 +63,7 @@ const FIRMWARES: Firmware[] = [
     tint: '251, 188, 4',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
+    badge: 'Xbox设备名',
   },
   {
     id: 3,
@@ -395,6 +398,11 @@ function FirmwareCard({
               }}
             >
               {fw.platform}
+            </span>
+          )}
+          {fw.badge && (
+            <span className="rounded border border-white/10 bg-white/[.04] px-1.5 py-px font-mono text-[9.5px] text-mist-400">
+              {fw.badge}
             </span>
           )}
           {fw.features.map((feature) => (
