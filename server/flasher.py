@@ -325,6 +325,21 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     _check_cancel(cancel)
     verify_firmware(fw, emit)
 
+    # Check the fuse BEFORE loading the flashloader. Loading it turns the
+    # device into 15A2:0073, after which burn_fuse() can no longer find the
+    # 1FC9:0135 SDP node it needs — that left the user stuck in a loop where
+    # flashing asked for a burn but burning rejected the device state.
+    # Only decided (True/False) results gate the flow; a failed OCOTP read
+    # (None) falls through to the legacy check below.
+    if fw.id != 5:
+        _check_cancel(cancel)
+        early_fuse = check_fuse(emit)
+        if early_fuse.get("burned") is False:
+            raise FuseRequired(
+                "熔丝未烧：补丁固件没有有效 HAB 签名，刷完无法启动。"
+                "请先点「烧熔丝」并完成不可逆确认，再重新刷写。"
+            )
+
     emit("progress", 15)
     _check_cancel(cancel)
     final, fused = ensure_flashloader(emit)
@@ -405,6 +420,15 @@ def flash_file(path: str, emit: Emit, cancel: object | None = None) -> dict:
 
     emit("progress", 20)
     _check_cancel(cancel)
+    # Same ordering fix as flash(): ask about the fuse while the device is
+    # still SDP, otherwise burn_fuse() cannot find the 1FC9:0135 node.
+    early_fuse = check_fuse(emit)
+    if early_fuse.get("burned") is False:
+        raise FuseRequired(
+            "熔丝未烧：自定义镜像很可能没有有效 HAB 签名，刷完无法启动。"
+            "请先点「烧熔丝」并完成不可逆确认，再重新刷写。"
+        )
+
     _, fused = ensure_flashloader(emit)
     _check_cancel(cancel)
     if not fused:

@@ -435,6 +435,7 @@ export default function App() {
   const [maximized, setMaximized] = useState(false)
   const [fuseChoice, setFuseChoice] = useState<'skip' | 'fuse'>('skip')
   const [fuseAck, setFuseAck] = useState(false)
+  const [zadigOpen, setZadigOpen] = useState(false)
   const [exportedLog, setExportedLog] = useState('')
   const [toolPage, setToolPage] = useState<'none' | 'backup'>(
     () =>
@@ -1038,101 +1039,119 @@ export default function App() {
 
                 {f.phase === 'driver_missing' && (
                   <div className="flex flex-1 flex-col items-center justify-center text-center">
-                    <BlurHeading
-                      text="驱动安装"
-                      center
-                      className="text-[22px] font-semibold tracking-tight"
-                    />
-                    <BlurCopy
-                      text="点「一键装驱动」自动装 WinUSB，弹窗点「是」即可，装完自动检测；失败再展开 Zadig 手动步骤。"
-                      center
-                      className="mt-2 max-w-2xl text-balance text-[13px] leading-relaxed text-mist-400"
-                    />
-                    <p className="mt-1 text-[12px] text-warn">
-                      SP Blank 和 FR Blank 两个节点都要装：烧熔丝后请再点一次。
-                    </p>
-                    {f.driverInstalling && (
-                      <div className="mt-3 flex items-center gap-2 text-[12px] text-stadia-blue">
+                    <motion.div
+                      className="flex flex-col items-center"
+                      animate={{ y: zadigOpen ? -28 : 0 }}
+                      transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+                    >
+                      <BlurHeading
+                        text="驱动安装"
+                        center
+                        className="text-[22px] font-semibold tracking-tight"
+                      />
+                      <BlurCopy
+                        text="点「一键装驱动」自动装 WinUSB，弹窗点「是」即可，装完自动检测；失败再展开 Zadig 手动步骤。"
+                        center
+                        className="mt-2 max-w-2xl text-balance text-[13px] leading-relaxed text-mist-400"
+                      />
+                      {f.driverInstalling && (
+                        <div className="mt-3 flex items-center gap-2 text-[12px] text-stadia-blue">
+                          <motion.div
+                            className="h-3.5 w-3.5 rounded-full border-2 border-white/10 border-t-stadia-blue"
+                            animate={{ rotate: 360 }}
+                            transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
+                          />
+                          {f.driverInstallNote || '正在安装…'}
+                        </div>
+                      )}
+                      {!f.driverInstalling && f.driverInstallNote && (
+                        <p className="mt-2 text-[12px] text-mist-300">
+                          {f.driverInstallNote}
+                        </p>
+                      )}
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                        <MagButton size="lg" onClick={f.installDriver} disabled={f.driverInstalling}>
+                          {f.driverInstalling ? '正在安装…' : '一键装驱动'}
+                        </MagButton>
+                        <MagButton variant="ghost" size="lg" onClick={f.recheckDriver}>
+                          重新检测
+                        </MagButton>
+                        <MagButton variant="ghost" size="lg" onClick={f.confirmDriverReady}>
+                          我确认已装，继续
+                        </MagButton>
+                      </div>
+                    </motion.div>
+                    <button
+                      type="button"
+                      onClick={() => setZadigOpen((v) => !v)}
+                      className="mt-3 flex items-center gap-1.5 text-[12px] text-mist-500 transition-colors hover:text-mist-300"
+                    >
+                      <motion.span
+                        animate={{ rotate: zadigOpen ? 90 : 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="inline-block text-[10px]"
+                      >
+                        ▶
+                      </motion.span>
+                      自动安装失败？展开 Zadig 手动步骤
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {zadigOpen && (
                         <motion.div
-                          className="h-3.5 w-3.5 rounded-full border-2 border-white/10 border-t-stadia-blue"
-                          animate={{ rotate: 360 }}
-                          transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}
-                        />
-                        {f.driverInstallNote || '正在安装…'}
-                      </div>
-                    )}
-                    {!f.driverInstalling && f.driverInstallNote && (
-                      <p className="mt-2 text-[12px] text-mist-300">
-                        {f.driverInstallNote}
-                      </p>
-                    )}
-                    {!f.driverInstalling && f.driverInstallLog.length > 0 && (
-                      <div className="mt-2 max-h-20 w-full max-w-xl overflow-y-auto rounded-lg border border-white/[.06] bg-black/20 p-2 text-left font-mono text-[10.5px] leading-relaxed text-mist-500">
-                        {f.driverInstallLog.slice(-6).map((line, i) => (
-                          <div key={i}>{line}</div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                      <MagButton size="lg" onClick={f.installDriver} disabled={f.driverInstalling}>
-                        {f.driverInstalling ? '正在安装…' : '一键装驱动（自动）'}
-                      </MagButton>
-                      <MagButton variant="ghost" size="lg" onClick={f.recheckDriver}>
-                        重新检测
-                      </MagButton>
-                      <MagButton variant="ghost" size="lg" onClick={f.confirmDriverReady}>
-                        我确认已装，继续
-                      </MagButton>
-                    </div>
-                    <details className="mt-3 w-full max-w-3xl text-left">
-                      <summary className="cursor-pointer text-[12px] text-mist-500 hover:text-mist-300">
-                        自动安装失败？展开 Zadig 手动步骤
-                      </summary>
-                      <div className="mt-2 grid w-full grid-cols-3 gap-2">
-                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                          <img
-                            src={zadigListAll}
-                            alt="Zadig Options 菜单勾选 List All Devices"
-                            className="w-full rounded-lg border border-white/[.06]"
-                          />
-                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                            1. Options → List All Devices
-                          </figcaption>
-                        </figure>
-                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                          <img
-                            src={zadigSelectDevice}
-                            alt="Zadig 下拉框选择 FR Blank RT Family"
-                            className="w-full rounded-lg border border-white/[.06]"
-                          />
-                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                            2. 选 SP / FR Blank RT Family
-                          </figcaption>
-                        </figure>
-                        <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                          <img
-                            src={zadigReinstall}
-                            alt="Zadig 驱动选 WinUSB 并点 Reinstall Driver"
-                            className="w-full rounded-lg border border-white/[.06]"
-                          />
-                          <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                            3. WinUSB → Reinstall Driver
-                          </figcaption>
-                        </figure>
-                      </div>
-                      <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={f.installDriverManual}
-                          className="rounded-lg border border-stadia-blue/40 bg-stadia-blue/10 px-3 py-1.5 text-[11.5px] text-mist-100 transition-colors hover:bg-stadia-blue/20"
+                          key="zadig-manual"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.2 } }}
+                          className="w-full max-w-3xl overflow-hidden text-left"
                         >
-                          打开 Zadig（手动）
-                        </button>
-                        <span className="text-[11px] text-mist-600">
-                          选 Interface 0，目标驱动必须 WinUSB
-                        </span>
-                      </div>
-                    </details>
+                          <div className="mt-2 grid w-full grid-cols-3 gap-2">
+                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                              <img
+                                src={zadigListAll}
+                                alt="Zadig Options 菜单勾选 List All Devices"
+                                className="w-full rounded-lg border border-white/[.06]"
+                              />
+                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                                1. Options → List All Devices
+                              </figcaption>
+                            </figure>
+                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                              <img
+                                src={zadigSelectDevice}
+                                alt="Zadig 下拉框选择 FR Blank RT Family"
+                                className="w-full rounded-lg border border-white/[.06]"
+                              />
+                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                                2. 选 SP / FR Blank RT Family
+                              </figcaption>
+                            </figure>
+                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                              <img
+                                src={zadigReinstall}
+                                alt="Zadig 驱动选 WinUSB 并点 Reinstall Driver"
+                                className="w-full rounded-lg border border-white/[.06]"
+                              />
+                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                                3. WinUSB → Reinstall Driver
+                              </figcaption>
+                            </figure>
+                          </div>
+                          <div className="mt-2 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={f.installDriverManual}
+                              className="rounded-lg border border-stadia-blue/40 bg-stadia-blue/10 px-3 py-1.5 text-[11.5px] text-mist-100 transition-colors hover:bg-stadia-blue/20"
+                            >
+                              打开 Zadig（手动）
+                            </button>
+                            <span className="text-[11px] text-mist-600">
+                              选 Interface 0，目标驱动必须 WinUSB
+                            </span>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 )}
 
