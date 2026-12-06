@@ -2,6 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
+/* CSS-native grid expand: no JS height measurement, content stays mounted so
+   images are already decoded. The whole block fades in together — no stagger,
+   so the action button never "pops" in after the images. */
+.zadig-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+.zadig-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.zadig-reveal__inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 @layer base {
   * {
     -webkit-font-smoothing: antialiased;

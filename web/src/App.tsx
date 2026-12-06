@@ -22,7 +22,6 @@ import { APP_VERSION } from './version'
 import imgUnplug from './assets/unlock/unplug.svg'
 import imgPlugMenu from './assets/unlock/plug-menu.svg'
 import imgFourButtons from './assets/unlock/four-buttons.svg'
-import imgVerify from './assets/unlock/verify.svg'
 import appMark from './assets/app-mark.png'
 import zadigListAll from './assets/driver/zadig-list-all.jpg'
 import zadigSelectDevice from './assets/driver/zadig-select-device.jpg'
@@ -413,20 +412,6 @@ function FirmwareCard({
   )
 }
 
-function LogPanel({ lines }: { lines: string[] }) {
-  return (
-    <div className="mono h-full overflow-y-auto rounded-xl border border-white/[.06] bg-black/40 p-3 text-mist-400">
-      {lines.length === 0 && <div className="text-mist-600">等待操作…</div>}
-      {lines.map((l, i) => (
-        <div key={i} className="whitespace-pre-wrap break-all">
-          <span className="mr-2 text-mist-600">{String(i + 1).padStart(3, '0')}</span>
-          {l}
-        </div>
-      ))}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------- app */
 
 export default function App() {
@@ -452,6 +437,17 @@ export default function App() {
     )
       setToolPage('none')
   }, [f.phase])
+
+  // Decode the Zadig screenshots at startup so expanding the manual steps
+  // the first time doesn't stall on image load + decode.
+  useEffect(() => {
+    for (const src of [zadigListAll, zadigSelectDevice, zadigReinstall]) {
+      const img = new Image()
+      img.src = src
+      if (img.decode) img.decode().catch(() => {})
+    }
+  }, [])
+
   const fileRef = useRef<HTMLInputElement>(null)
 
   const toggleMaximize = () => {
@@ -844,20 +840,6 @@ export default function App() {
                       })}
                     </ol>
 
-                    <div className="mt-4 flex items-center gap-3 rounded-xl border border-stadia-blue/20 bg-stadia-blue/[.06] p-2.5 pl-3.5">
-                      <StatusDot tone="live" />
-                      <div className="min-w-0 flex-1 font-mono text-[11.5px] text-mist-300">
-                        正在等待 1FC9:0135…
-                        <div className="mt-0.5 text-[11px] text-mist-500">
-                          识别到会自动进入下一步，不用按键确认
-                        </div>
-                      </div>
-                      <img
-                        src={imgVerify}
-                        alt=""
-                        className="h-[46px] w-[61px] shrink-0 rounded-md object-cover opacity-90"
-                      />
-                    </div>
                   </div>
                 )}
 
@@ -1095,63 +1077,56 @@ export default function App() {
                       </motion.span>
                       自动安装失败？展开 Zadig 手动步骤
                     </button>
-                    <AnimatePresence initial={false}>
-                      {zadigOpen && (
-                        <motion.div
-                          key="zadig-manual"
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.2 } }}
-                          className="w-full max-w-3xl overflow-hidden text-left"
-                        >
-                          <div className="mt-2 grid w-full grid-cols-3 gap-2">
-                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                              <img
-                                src={zadigListAll}
-                                alt="Zadig Options 菜单勾选 List All Devices"
-                                className="w-full rounded-lg border border-white/[.06]"
-                              />
-                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                                1. Options → List All Devices
-                              </figcaption>
-                            </figure>
-                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                              <img
-                                src={zadigSelectDevice}
-                                alt="Zadig 下拉框选择 FR Blank RT Family"
-                                className="w-full rounded-lg border border-white/[.06]"
-                              />
-                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                                2. 选 SP / FR Blank RT Family
-                              </figcaption>
-                            </figure>
-                            <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
-                              <img
-                                src={zadigReinstall}
-                                alt="Zadig 驱动选 WinUSB 并点 Reinstall Driver"
-                                className="w-full rounded-lg border border-white/[.06]"
-                              />
-                              <figcaption className="mt-1.5 text-[11px] text-mist-500">
-                                3. WinUSB → Reinstall Driver
-                              </figcaption>
-                            </figure>
-                          </div>
-                          <div className="mt-2 flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={f.installDriverManual}
-                              className="rounded-lg border border-stadia-blue/40 bg-stadia-blue/10 px-3 py-1.5 text-[11.5px] text-mist-100 transition-colors hover:bg-stadia-blue/20"
-                            >
-                              打开 Zadig（手动）
-                            </button>
-                            <span className="text-[11px] text-mist-600">
-                              选 Interface 0，目标驱动必须 WinUSB
-                            </span>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                    <div
+                      className={`zadig-reveal w-full max-w-3xl text-left ${zadigOpen ? 'is-open' : ''}`}
+                    >
+                      <div className="zadig-reveal__inner">
+                        <div className="mt-2 grid w-full grid-cols-3 gap-2">
+                          <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                            <img
+                              src={zadigListAll}
+                              alt="Zadig Options 菜单勾选 List All Devices"
+                              className="w-full rounded-lg border border-white/[.06]"
+                            />
+                            <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                              1. Options → List All Devices
+                            </figcaption>
+                          </figure>
+                          <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                            <img
+                              src={zadigSelectDevice}
+                              alt="Zadig 下拉框选择 FR Blank RT Family"
+                              className="w-full rounded-lg border border-white/[.06]"
+                            />
+                            <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                              2. 选 SP / FR Blank RT Family
+                            </figcaption>
+                          </figure>
+                          <figure className="rounded-xl border border-white/[.08] bg-white/[.02] p-2">
+                            <img
+                              src={zadigReinstall}
+                              alt="Zadig 驱动选 WinUSB 并点 Reinstall Driver"
+                              className="w-full rounded-lg border border-white/[.06]"
+                            />
+                            <figcaption className="mt-1.5 text-[11px] text-mist-500">
+                              3. WinUSB → Reinstall Driver
+                            </figcaption>
+                          </figure>
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={f.installDriverManual}
+                            className="rounded-lg border border-stadia-blue/40 bg-stadia-blue/10 px-3 py-1.5 text-[11.5px] text-mist-100 transition-colors hover:bg-stadia-blue/20"
+                          >
+                            打开 Zadig（手动）
+                          </button>
+                          <span className="text-[11px] text-mist-600">
+                            选 Interface 0，目标驱动必须 WinUSB
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1351,12 +1326,6 @@ export default function App() {
               </motion.div>
             </AnimatePresence>
           </div>
-
-          {(f.phase === 'done' || f.phase === 'error') && (
-            <div className="h-[96px] shrink-0 border-t border-white/[.06] p-3">
-              <LogPanel lines={f.logs} />
-            </div>
-          )}
 
           <footer className="flex h-[68px] shrink-0 items-center justify-between border-t border-white/[.06] px-6">
             <div className="font-mono text-[11px] text-mist-600">

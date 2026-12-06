@@ -22,7 +22,7 @@ export default {
           600: '#4e4e5a',
         },
         stadia: {
-          blue: '#4285F4',
+          blue: '#ffffff',
           red: '#EA4335',
           yellow: '#FBBC04',
           green: '#34A853',
@@ -36,8 +36,8 @@ export default {
         mono: ['JetBrains Mono', 'ui-monospace', 'Consolas', 'monospace'],
       },
       boxShadow: {
-        glow: '0 0 40px -8px rgba(66,133,244,.55)',
-        'glow-sm': '0 0 20px -6px rgba(66,133,244,.5)',
+        glow: '0 0 40px -8px rgba(255,255,255,.35)',
+        'glow-sm': '0 0 20px -6px rgba(255,255,255,.3)',
         card: '0 24px 60px -24px rgba(0,0,0,.9)',
       },
       keyframes: {
