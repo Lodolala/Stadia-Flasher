@@ -486,7 +486,7 @@ export default function App() {
   const [fuseAck, setFuseAck] = useState(false)
   const [zadigOpen, setZadigOpen] = useState(false)
   const [exportedLog, setExportedLog] = useState('')
-  const [toolPage, setToolPage] = useState<'none' | 'backup'>(
+  const [toolPage, setToolPage] = useState<'none' | 'backup' | 'handles'>(
     () =>
       new URLSearchParams(window.location.search).get('preview') === 'backup_tool'
         ? 'backup'
@@ -703,6 +703,26 @@ export default function App() {
                     备份与镜像刷写入
                   </button>
                 </Magnet>
+                <Magnet
+                  padding={10}
+                  magnetStrength={1.2}
+                  maxOffset={2}
+                  spring={{ stiffness: 180, damping: 24, mass: 0.9 }}
+                  wrapperClassName="w-full"
+                  innerClassName="w-full"
+                >
+                  <button
+                    type="button"
+                    title="检查并清理系统里重复的手柄条目"
+                    onClick={() => {
+                      setToolPage('handles')
+                      f.checkHandles()
+                    }}
+                    className="w-full rounded-lg border border-white/10 px-3 py-2 text-left text-[12px] text-mist-400 transition-colors hover:bg-white/[.05]"
+                  >
+                    重复手柄条目
+                  </button>
+                </Magnet>
                 {!toolReady && (
                   <p className="mt-1 flex items-start gap-1.5 rounded-lg border border-warn/30 bg-warn/[.08] px-2 py-1.5 text-[11px] leading-relaxed text-warn">
                     <span aria-hidden="true">⚠</span>
@@ -743,7 +763,73 @@ export default function App() {
                 transition={{ type: 'spring', stiffness: 220, damping: 24, mass: 0.85 }}
                 className="mx-auto flex h-full max-w-2xl flex-col"
               >
-                {toolPage === 'backup' ? (
+                {toolPage === 'handles' ? (
+                  <div className="flex flex-1 flex-col justify-center">
+                    <div className="flex items-center justify-between">
+                      <BlurHeading
+                        text="重复手柄条目"
+                        className="text-[22px] font-semibold tracking-tight"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setToolPage('none')}
+                        className="rounded-lg border border-white/10 px-3 py-1.5 text-[12px] text-mist-400 transition-colors hover:bg-white/[.05]"
+                      >
+                        返回
+                      </button>
+                    </div>
+                    <BlurCopy
+                      text="有线耳机版在少数电脑上会被系统识别成两个手柄。这里可以检查当前识别到几个，并把多余条目清掉，手柄与耳机都不受影响。"
+                      className="mt-1.5 text-[13px] leading-relaxed text-mist-400"
+                    />
+
+                    <div className="mt-5 rounded-xl border border-white/[.07] bg-white/[.025] px-4 py-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="text-[13px] text-mist-200">
+                          {f.handles.checking
+                            ? '正在检测…'
+                            : f.handles.count === null
+                              ? '尚未检测'
+                              : f.handles.count === 1
+                                ? '检测到 1 个手柄 · 正常'
+                                : f.handles.count > 1
+                                  ? `检测到 ${f.handles.count} 个手柄 · 存在重复条目`
+                                  : '没有检测到手柄'}
+                        </div>
+                        <div className="flex gap-2">
+                          <MagButton
+                            variant="ghost"
+                            onClick={f.checkHandles}
+                            disabled={f.handles.checking || f.handles.cleaning}
+                          >
+                            {f.handles.checking ? '检测中…' : '检测'}
+                          </MagButton>
+                          {f.handles.count !== null && f.handles.count > 1 && (
+                            <MagButton onClick={f.cleanHandles} disabled={f.handles.cleaning}>
+                              {f.handles.cleaning ? '清理中…' : '清理重复条目'}
+                            </MagButton>
+                          )}
+                        </div>
+                      </div>
+
+                      {f.handles.note && (
+                        <div className="mt-2 text-[12px] text-mist-500">{f.handles.note}</div>
+                      )}
+                      {f.handles.removed !== null && f.handles.removed > 0 && (
+                        <div className="mt-1.5 text-[12px] text-ok">
+                          已清理 {f.handles.removed} 个节点，重新插拔一次手柄后生效
+                        </div>
+                      )}
+                      {f.handles.log.length > 0 && (
+                        <div className="mt-2 max-h-40 space-y-0.5 overflow-auto rounded-lg border border-white/[.06] bg-black/20 px-3 py-2 font-mono text-[10.5px] leading-relaxed text-mist-600">
+                          {f.handles.log.map((line, idx) => (
+                            <div key={idx} className="break-all">{line}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : toolPage === 'backup' ? (
                   <div className="flex flex-1 flex-col justify-center">
                     <div className="flex items-center justify-between">
                       <BlurHeading
@@ -1098,60 +1184,6 @@ export default function App() {
                       center
                       className="mt-2 max-w-sm text-balance text-[13px] text-mist-400"
                     />
-                    <div className="mt-5 w-full max-w-md rounded-xl border border-white/[.07] bg-white/[.025] px-3.5 py-3 text-left">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="text-[13px] font-medium text-mist-200">重复手柄条目</div>
-                          <div className="mt-1 text-[11.5px] leading-relaxed text-mist-500">
-                            有线耳机版在少数电脑上会被系统识别成两个手柄。检查后如有多余条目，可在这里清理，耳机与手柄都不受影响。
-                          </div>
-                        </div>
-                        <ShinyButton
-                          variant="ghost"
-                          onClick={f.checkHandles}
-                          disabled={f.handles.checking || f.handles.cleaning}
-                        >
-                          {f.handles.checking ? '检测中' : '检测'}
-                        </ShinyButton>
-                      </div>
-
-                      {f.handles.count !== null && (
-                        <div className="mt-3 rounded-lg border border-white/[.06] bg-black/20 px-3 py-2">
-                          <div className="flex items-center justify-between text-[12.5px]">
-                            <span className="text-mist-300">
-                              {f.handles.count === 1
-                                ? '检测到 1 个手柄 · 正常'
-                                : f.handles.count > 1
-                                  ? `检测到 ${f.handles.count} 个手柄 · 存在重复条目`
-                                  : '没有检测到手柄'}
-                            </span>
-                            {f.handles.count > 1 && (
-                              <ShinyButton
-                                onClick={f.cleanHandles}
-                                disabled={f.handles.cleaning}
-                              >
-                                {f.handles.cleaning ? '清理中' : '清理重复条目'}
-                              </ShinyButton>
-                            )}
-                          </div>
-                          {f.handles.note && (
-                            <div className="mt-1.5 text-[11.5px] text-mist-500">{f.handles.note}</div>
-                          )}
-                          {f.handles.removed !== null && f.handles.count !== null && (
-                            <div className="mt-1 text-[11.5px] text-ok">
-                              已清理 {f.handles.removed} 个节点，重新插拔一次手柄后生效
-                            </div>
-                          )}
-                          {f.handles.log.length > 0 && (
-                            <div className="mt-2 max-h-24 space-y-0.5 overflow-auto font-mono text-[10.5px] leading-relaxed text-mist-600">
-                              {f.handles.log.map((line, idx) => (
-                                <div key={idx} className="break-all">{line}</div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
                   </div>
                 )}
 
