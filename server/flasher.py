@@ -6,8 +6,10 @@ than as a child process — the packaged app has no python.exe to spawn.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import struct
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,6 +120,29 @@ def _run(script: str, args: list[str], emit: Emit, label: str) -> str:
     return out
 
 
+def usb_snapshot() -> list[str]:
+    """列出当前状态异常的 USB 设备，用于超时后的现场诊断。"""
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    ps = str(Path(windir) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    script = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB*' } |"
+        "Where-Object { $_.Status -ne 'OK' -or $_.Class -eq 'Unknown' } |"
+        "ForEach-Object { \"$($_.Status) | $($_.FriendlyName) | $($_.InstanceId)\" }"
+    )
+    try:
+        cp = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True,
+            timeout=25,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        raw = (cp.stdout or b"") + (cp.stderr or b"")
+        return [ln.strip() for ln in raw.decode("mbcs", "replace").splitlines() if ln.strip()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _wait_for(states: set[str], timeout: float, emit: Emit, note: str) -> dict:
     deadline = time.time() + timeout
     last = None
@@ -128,8 +153,28 @@ def _wait_for(states: set[str], timeout: float, emit: Emit, note: str) -> dict:
             last = st["state"]
         if st["state"] in states:
             return st
-        time.sleep(0.8)
-    raise FlashError(f"{note} 超时（{timeout:.0f} 秒）")
+        time.sleep(0.5)
+
+    # 超时：把现场情况写给用户，而不是只报一句「超时」
+    emit("log", f"[诊断] {note} 超时，正在收集设备现场…")
+    current = probe_state()
+    emit("log", f"[诊断] 当前识别状态：{current.get('label')}（{current.get('backend')}）")
+    abnormal = usb_snapshot()
+    for line in abnormal[:8]:
+        emit("log", f"[诊断] {line}")
+
+    hints = [
+        "如果设备管理器中显示「未知 USB 设备（设备描述符请求失败）」，说明固件已写入但设备没有正常启动："
+        "拔掉 USB，长按 Stadia 键 5 秒，再直接插回（不要按菜单键），看是否恢复成手柄。",
+        "如果设备完全消失：换一根能传数据的线、插机箱后面板 USB 口、不要经过 HUB。",
+        "如果仍停在 15A2:0073（flashloader）：重新进 SDP 后再刷一次。",
+    ]
+    for hint in hints:
+        emit("log", f"[建议] {hint}")
+    raise FlashError(
+        f"{note} 超时（{timeout:.0f} 秒）。固件已写入，但设备没有按预期重新出现；"
+        "请拔插一次手柄，若仍不行请导出日志。"
+    )
 
 
 def run_hab_bypass(emit: Emit, permanent: bool = False) -> None:
@@ -375,7 +420,7 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     _run("stadiatool.py", ["flash_firmware", str(fw.path)], emit, "写入固件")
 
     emit("progress", 90)
-    final = _wait_for({fw.expect_state}, 45, emit, "等待设备重新枚举")
+    final = _wait_for({fw.expect_state}, 90, emit, "等待设备重新枚举")
     emit("progress", 100)
     emit("log", f"完成：{final['label']}")
     return {"state": final, "firmware": fw.name, "becomes": fw.becomes}
