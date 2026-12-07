@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import BlurText from './components/reactbits/BlurText'
@@ -46,9 +47,9 @@ const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区', '有线
 const FIRMWARES: Firmware[] = [
   {
     id: 1,
-    name: '圆形去死区',
+    name: '圆形死区 · 原厂按键',
     tag: '推荐',
-    desc: '有线和蓝牙共用一条曲线，外圈接近正圆',
+    desc: '外圈接近正圆，助理/截图保持原厂（蓝牙下截图 = Share）',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '66, 133, 244',
     platform: 'Xbox 固件',
@@ -57,9 +58,20 @@ const FIRMWARES: Firmware[] = [
   },
   {
     id: 2,
-    name: '方形去死区',
+    name: '圆形死区 · L3/R3',
+    tag: 'L3/R3',
+    desc: '圆形手感，助理→L3、截图→R3，有线与蓝牙都生效',
+    becomes: '045E:02FF · Xbox 手柄',
+    tint: '66, 133, 244',
+    platform: 'Xbox 固件',
+    features: COMMON_FEATURES,
+    badge: 'L3/R3',
+  },
+  {
+    id: 3,
+    name: '方形死区 · 原厂按键',
     tag: '方形包络',
-    desc: '去死区但保留方形包络，对角可到 1.41',
+    desc: '去死区但保留原厂方形包络，对角可到 1.41，按键不映射',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '251, 188, 4',
     platform: 'Xbox 固件',
@@ -67,12 +79,32 @@ const FIRMWARES: Firmware[] = [
     badge: 'Xbox设备名',
   },
   {
-    id: 3,
-    name: 'Stadia 模式',
+    id: 4,
+    name: '方形死区 · L3/R3',
+    tag: '方形 + L3/R3',
+    desc: '方形包络 + 助理→L3、截图→R3',
+    becomes: '045E:02FF · Xbox 手柄',
+    tint: '251, 188, 4',
+    platform: 'Xbox 固件',
+    features: COMMON_FEATURES,
+    badge: 'L3/R3',
+  },
+  {
+    id: 5,
+    name: 'Stadia 模式 + 1000Hz',
     tag: '原版固件',
     desc: '修改版 Stadia 固件，在原版固件上解锁功能',
     becomes: '18D1:9400 · Stadia',
     tint: '234, 67, 53',
+    features: COMMON_FEATURES,
+  },
+  {
+    id: 6,
+    name: '官方原厂镜像',
+    tag: '回滚',
+    desc: '完全恢复出厂 Stadia，用于撤销所有改动',
+    becomes: '18D1:9400 · Stadia',
+    tint: '158, 158, 158',
     features: COMMON_FEATURES,
   },
 ]
@@ -158,20 +190,9 @@ function WinIcon({ kind }: { kind: 'min' | 'max' | 'restore' | 'close' }) {
   return <svg {...common}><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" /></svg>
 }
 
-/** React Bits Magnet wrapper: the button eases toward the pointer and springs back. */
+/** 操作按钮：不使用磁吸动画，位置保持固定。 */
 function MagButton(props: ComponentProps<typeof ShinyButton>) {
-  return (
-    <Magnet
-      padding={36}
-      magnetStrength={2.6}
-      maxOffset={4}
-      spring={{ stiffness: 220, damping: 22, mass: 0.8 }}
-      wrapperClassName="inline-flex"
-      innerClassName="inline-flex"
-    >
-      <ShinyButton {...props} />
-    </Magnet>
-  )
+  return <ShinyButton {...props} />
 }
 
 /** React Bits BlurText: words resolve out of blur with spring motion. */
@@ -315,6 +336,32 @@ function PreviewSwitcher() {
   )
 }
 
+function PickButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'rounded-lg border px-3 py-1.5 text-[12.5px] transition-colors',
+        active
+          ? 'border-white/25 bg-white/[.10] text-mist-100'
+          : 'border-white/[.08] bg-white/[.03] text-mist-400 hover:bg-white/[.06]',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
 function FirmwareCard({
   fw,
   selected,
@@ -426,6 +473,14 @@ function FirmwareCard({
 export default function App() {
   const f = useFlasher()
   const [selected, setSelected] = useState(1)
+  // 1-4 是 Xbox 变体：先选死区形状，再选按键映射
+  const shape: 'circle' | 'square' = selected <= 2 ? 'circle' : 'square'
+  const keyMode: 'stock' | 'l3r3' = selected === 1 || selected === 3 ? 'stock' : 'l3r3'
+  const pickShape = (next: 'circle' | 'square') =>
+    setSelected(next === 'circle' ? (keyMode === 'l3r3' ? 2 : 1) : keyMode === 'l3r3' ? 4 : 3)
+  const pickKeys = (next: 'stock' | 'l3r3') =>
+    setSelected(shape === 'circle' ? (next === 'l3r3' ? 2 : 1) : next === 'l3r3' ? 4 : 3)
+  const pickOther = (id: number) => setSelected(id)
   const [maximized, setMaximized] = useState(false)
   const [fuseChoice, setFuseChoice] = useState<'skip' | 'fuse'>('skip')
   const [fuseAck, setFuseAck] = useState(false)
@@ -871,12 +926,42 @@ export default function App() {
                       className="mt-1.5 text-[13px] text-mist-400"
                     />
                     <div className="mt-4 space-y-2">
-                      {FIRMWARES.map((fw) => (
+                      <div className="app-panel rounded-xl border border-white/[.06] px-3.5 py-3">
+                        <div className="font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                          1 · 死区形状
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          <PickButton active={shape === 'circle'} onClick={() => pickShape('circle')}>
+                            圆形（推荐）
+                          </PickButton>
+                          <PickButton active={shape === 'square'} onClick={() => pickShape('square')}>
+                            方形（原厂手感）
+                          </PickButton>
+                        </div>
+                        <div className="mt-3.5 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                          2 · 助理 / 截图键
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          <PickButton active={keyMode === 'stock'} onClick={() => pickKeys('stock')}>
+                            原厂（不映射）
+                          </PickButton>
+                          <PickButton active={keyMode === 'l3r3'} onClick={() => pickKeys('l3r3')}>
+                            L3 / R3
+                          </PickButton>
+                        </div>
+                      </div>
+
+                      <FirmwareCard fw={FIRMWARES[selected - 1]} selected onSelect={() => undefined} />
+
+                      <div className="pt-1 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                        其他
+                      </div>
+                      {FIRMWARES.filter((fw) => fw.id >= 5).map((fw) => (
                         <FirmwareCard
                           key={fw.id}
                           fw={fw}
                           selected={selected === fw.id}
-                          onSelect={() => setSelected(fw.id)}
+                          onSelect={() => pickOther(fw.id)}
                         />
                       ))}
                     </div>

@@ -34,40 +34,49 @@ class Firmware:
 
 
 FIRMWARES: dict[int, Firmware] = {
+    # Xbox 音频版：编号 = 死区形状 × 按键映射
     1: Firmware(
         1,
-        "圆形去死区",
-        "bruce_pvt_xbox_xboxname_MSOS.bin",
-        "3d19e6056cb16265a42d05efd60c278fd2df01c1485cf0ae698d1e9f61cfa5a2",
+        "圆形死区 · 原厂按键",
+        "bruce_pvt_xbox_audio_circle_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
+        "af62fdf2ef6f4b85ba06a189151858c8e99afe09038ddaebab7ccba25f879fed",
         "xbox",
         "045E:02FF",
     ),
     2: Firmware(
         2,
-        "方形去死区",
-        "bruce_pvt_xbox_square_xboxname_MSOS.bin",
-        "4a307c431a1bebff7f8514f26c18421b69638018207dec9a2774cba5ac60fa37",
+        "圆形死区 · 助理/截图 → L3/R3",
+        "bruce_pvt_xbox_audio_circle_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
+        "5443c61ef3f585bc94ac7c537bdf9d13702b2aca1e6b64705960cc1c54b9a674",
         "xbox",
         "045E:02FF",
     ),
     3: Firmware(
         3,
+        "方形死区 · 原厂按键",
+        "bruce_pvt_xbox_audio_square_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
+        "8780aade209f5583e355d9c993e4a7a3cee368b9738ce948518f7e9654353589",
+        "xbox",
+        "045E:02FF",
+    ),
+    4: Firmware(
+        4,
+        "方形死区 · 助理/截图 → L3/R3",
+        "bruce_pvt_xbox_audio_square_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
+        "3c4bf8466ae991b6ab10637edcf1188327d2e98d4c40ea34ce8ea938cba4024a",
+        "xbox",
+        "045E:02FF",
+    ),
+    5: Firmware(
+        5,
         "Stadia 模式 + 1000Hz",
         "bruce_pvt_stadia_vibration_fix.EXPERIMENTAL-INVALID-SIGNATURE.bin",
         "4cc7010cb42c47c1ff4502fe57fabd7756ea74b79aac8cc0bc78a99c1559ab95",
         "normal",
         "18D1:9400",
     ),
-    4: Firmware(
-        4,
-        "上游原版 Xbox（备用）",
-        "bruce_pvt_xbox_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "e2d681121fd9248c2c34e7948f93a96b48249fa1e744552a4885272a04a82c72",
-        "xbox",
-        "045E:028E",
-    ),
-    5: Firmware(
-        5,
+    6: Firmware(
+        6,
         "官方原厂镜像（回滚）",
         "bruce_pvt_a_prod_signed.bin",
         "466ddd2dbcd8d1a66e2826f25849a6e5e45d9bb7e696e3fe0d500af56a5507a3",
