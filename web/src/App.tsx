@@ -561,9 +561,10 @@ export default function App() {
       : f.probe?.state === 'none'
         ? 2
         : 1
+  // flashloader 状态下同样可以使用工具页（刷写/备份本就运行在 flashloader 上）
   const toolReady =
     f.connected &&
-    ['sdp_fused', 'sdp_unfused', 'sdp_unknown'].includes(f.probe?.state ?? '') &&
+    ['sdp_fused', 'sdp_unfused', 'sdp_unknown', 'flashloader'].includes(f.probe?.state ?? '') &&
     f.phase !== 'flashing' &&
     f.phase !== 'backup' &&
     f.phase !== 'done'
@@ -707,7 +708,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled={!toolReady}
-                    title={toolReady ? '备份或刷入本地镜像' : '请先进入 SDP'}
+                    title={toolReady ? '备份或刷入本地镜像' : '请先进入 SDP 或让 flashloader 运行'}
                     onClick={() => setToolPage('backup')}
                     className="w-full rounded-lg border border-white/10 px-3 py-2 text-left text-[12px] text-mist-400 transition-colors hover:bg-white/[.05] disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -737,7 +738,7 @@ export default function App() {
                 {!toolReady && (
                   <p className="mt-1 flex items-start gap-1.5 rounded-lg border border-warn/30 bg-warn/[.08] px-2 py-1.5 text-[11px] leading-relaxed text-warn">
                     <span aria-hidden="true">⚠</span>
-                    <span>需先进入 SDP 才能使用</span>
+                    <span>需先进入 SDP（或 flashloader 运行中）才能使用</span>
                   </p>
                 )}
               </div>
