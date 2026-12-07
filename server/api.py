@@ -262,6 +262,17 @@ async def ws_endpoint(ws: WebSocket) -> None:
         第二个 XInput 设备。删除该节点并重新扫描后，Windows 会改绑通用 HID 驱动，
         手柄和耳机都不受影响。
         """
+        count = await asyncio.to_thread(hid_cleanup.count_xinput)
+        if count == 1:
+            emit("log", "[重复条目] 系统只识别到 1 个手柄，无需清理")
+            return
+        if count == 0:
+            emit("log", "[重复条目] 当前没有检测到手柄，跳过清理")
+            return
+        if count < 0:
+            emit("log", "[重复条目] 无法读取 XInput 数量，跳过清理")
+            return
+        emit("log", f"[重复条目] 检测到 {count} 个手柄，开始清理重复节点")
         ok, note = await asyncio.to_thread(hid_cleanup.launch)
         emit("log", f"[重复条目] {note}")
         if not ok:

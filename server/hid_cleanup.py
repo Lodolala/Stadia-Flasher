@@ -148,3 +148,43 @@ def launch() -> tuple[bool, str]:
             return False, "你取消了管理员授权，重复条目没有清理"
         return False, f"启动清理失败（ShellExecute 返回 {rc}）"
     return True, "已请求管理员权限，正在清理重复的手柄条目…"
+
+
+def count_xinput() -> int:
+    """当前连接中的 XInput 设备数量；读不到驱动时返回 -1。
+
+    同一只手柄正常只占一个槽位；如果被注册了第二次（HID 集合被 xinputhid 接管），
+    这里会返回 2，就是需要清理的情形。
+    """
+    import ctypes  # noqa: PLC0415
+
+    class _Gamepad(ctypes.Structure):
+        _fields_ = [
+            ("wButtons", ctypes.c_ushort),
+            ("bLeftTrigger", ctypes.c_ubyte),
+            ("bRightTrigger", ctypes.c_ubyte),
+            ("sThumbLX", ctypes.c_short),
+            ("sThumbLY", ctypes.c_short),
+            ("sThumbRX", ctypes.c_short),
+            ("sThumbRY", ctypes.c_short),
+        ]
+
+    class _State(ctypes.Structure):
+        _fields_ = [("dwPacketNumber", ctypes.c_uint), ("Gamepad", _Gamepad)]
+
+    lib = None
+    for name in ("xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"):
+        try:
+            lib = ctypes.WinDLL(name)
+            break
+        except OSError:
+            continue
+    if lib is None:
+        return -1
+
+    count = 0
+    for slot in range(4):
+        state = _State()
+        if lib.XInputGetState(slot, ctypes.byref(state)) == 0:
+            count += 1
+    return count
