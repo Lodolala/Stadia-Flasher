@@ -66,16 +66,26 @@ def _reset_modules() -> None:
 
 
 def _release_usb() -> None:
-    """Dispose libusb handles before the modules are dropped."""
-    try:
-        import usb.core  # noqa: PLC0415
-        import usb.util  # noqa: PLC0415
+    """Close every libusb handle a previous in-process script left open.
 
-        for dev in usb.core.find(find_all=True):
-            try:
-                usb.util.dispose_resources(dev)
-            except Exception:
-                pass
+    Scripts run in the same process, and some (map_flash.py) open the
+    controller through pyusb without closing it. The next script then fails
+    with "Access denied (Errno 13)". Enumerating with ``usb.core.find()`` would
+    open *new* handles (and leaks the libusb context on Windows), so instead we
+    walk existing Device objects and close only what is already opened.
+    """
+    try:
+        import gc  # noqa: PLC0415
+
+        import usb.core  # noqa: PLC0415
+
+        for obj in gc.get_objects():
+            if isinstance(obj, usb.core.Device):
+                try:
+                    if obj._ctx.managed_open():
+                        obj._ctx.managed_close()
+                except Exception:
+                    pass
     except Exception:
         pass
 

@@ -200,6 +200,11 @@ def winusb_accessible(
     """
     if state is None:
         state = probe_state()
+    if state["state"] == "flashloader":
+        # The controller already left SDP and the flashloader node is up; the
+        # driver step is behind us, so report ready instead of stalling on the
+        # install page (which only understands sdp_* states).
+        return True
     if state["state"] not in ("sdp_fused", "sdp_unfused", "sdp_unknown"):
         return None
     try:
@@ -243,22 +248,13 @@ def winusb_accessible(
         if not any(_is_accepted(item) for item in known):
             return False
 
-        # pyusb Device has no open()/close(); set_configuration() performs a
-        # managed open and is the reliable permission probe on Windows.
-        # The same INF can return True/False on consecutive calls on some
-        # Windows builds, so retry briefly before reporting failure.
-        for _attempt in range(2):
-            for dev in usb.core.find(
-                idVendor=0x1FC9, idProduct=0x0135, find_all=True
-            ):
-                try:
-                    dev.set_configuration()
-                    usb.util.dispose_resources(dev)
-                    return True
-                except Exception:
-                    continue
-            time.sleep(0.25)
-        return False
+        # The driver/service name already tells WinUSB/libusb apart from HIDusb
+        # (_is_accepted rejects input.inf / hidusb). Probing by actually opening
+        # the device is redundant and harmful: on Windows dispose_resources()
+        # does not release the libusb context, so every open leaks a handle and
+        # leaves the controller locked — the following flash step then fails
+        # with "Access denied (Errno 13)".
+        return True
     except Exception:
         return False
 

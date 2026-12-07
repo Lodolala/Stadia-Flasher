@@ -1,0 +1,56 @@
+; WinUSB driver for the NXP flashloader stage (15A2:0073).
+; Based on the libwdi-generated template (GNU LGPL, Pete Batard).
+; WinUSB itself is built into Windows 10/11, so the legacy co-installers are
+; omitted; this INF just binds winusb.sys to the flashloader device.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = "USBDevice"
+ClassGuid   = {88bae032-5a81-49f0-bc3d-a4ff138216d6}
+Provider    = "libwdi"
+CatalogFile = flashloader_winusb.cat
+DriverVer   = 12/07/2026, 1.0.0.0
+
+[ClassInstall32]
+Addreg = WinUSBDeviceClassReg
+
+[WinUSBDeviceClassReg]
+HKR,,,0,"Universal Serial Bus devices"
+HKR,,Icon,,-20
+
+[Manufacturer]
+%VendorName% = libusbDevice_WinUSB,NTamd64
+
+[libusbDevice_WinUSB.NTamd64]
+%DeviceName% = USB_Install, USB\VID_15A2&PID_0073
+
+[USB_Install]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[USB_Install.Services]
+Include    = winusb.inf
+AddService = WinUSB,0x00000002,WinUSB_ServiceInstall
+
+[WinUSB_ServiceInstall]
+DisplayName   = "WinUSB - Kernel Driver"
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\WinUSB.sys
+
+[USB_Install.Wdf]
+KmdfService = WINUSB, WinUsb_Install
+
+[WinUsb_Install]
+KmdfLibraryVersion = 1.11
+
+[USB_Install.HW]
+AddReg = AddDeviceInterfaceGUID
+
+[AddDeviceInterfaceGUID]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{24315C4C-E533-48B4-A916-CAC7B3187098}"
+
+[Strings]
+VendorName = "NXP Semiconductors"
+DeviceName = "NXP Flashloader"

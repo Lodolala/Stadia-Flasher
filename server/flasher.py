@@ -180,7 +180,7 @@ def burn_fuse(emit: Emit) -> dict:
     if st["state"] != "sdp_unfused":
         if st["state"] == "sdp_fused":
             raise FlashError("熔丝已经烧过了，不需要重复操作")
-        raise FlashError("当前设备不是「未烧熔丝的 SDP」，请先按三步重新进入 SDP")
+        raise FlashError("当前设备不是「未烧熔丝的 SDP」，请长按 Stadia 键重启手柄，然后拔线重进 SDP")
     if winusb_accessible() is not True:
         raise FlashError("SDP 设备打不开，请先点「一键装驱动」装好 WinUSB")
 
@@ -193,7 +193,7 @@ def burn_fuse(emit: Emit) -> dict:
             emit("log", f"确认成功：{final['label']}")
             return final
         time.sleep(2.0)
-    raise FlashError("烧熔丝指令已发出，但 30 秒内没有读到已熔状态；请重新进 SDP 后再确认")
+    raise FlashError("烧熔丝指令已发出，但 30 秒内没有读到已熔状态；请长按 Stadia 键重启手柄，拔线重进 SDP 后再确认")
 
 
 def check_fuse(emit: Emit) -> dict:
@@ -250,7 +250,7 @@ def ensure_flashloader(emit: Emit) -> tuple[dict, bool]:
         emit("log", "flashloader 已在运行")
         return st, fuse_state.get()
     if st["state"] not in SDP_STATES:
-        raise FlashError("手柄不在 SDP。先按三步进入 SDP，再点这里。")
+        raise FlashError("手柄不在 SDP。请长按 Stadia 键重启手柄，然后拔线重进 SDP。")
 
     last_error: FlashError | None = None
     for attempt in range(2):
