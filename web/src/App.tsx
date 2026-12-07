@@ -99,6 +99,17 @@ const FIRMWARES: Firmware[] = [
     features: COMMON_FEATURES,
   },
   {
+    id: 7,
+    name: '无音频兼容版',
+    tag: '兼容模式',
+    desc: '不带耳机功能的 Xbox 360 固件（045E:028E）。个别机器刷音频版后无法启动时，先用这一版验证',
+    becomes: '045E:028E · Xbox 360 手柄',
+    tint: '120, 144, 156',
+    platform: 'Xbox 固件',
+    features: ['XInput', '1000Hz', '双模式去死区'],
+    badge: '无耳机',
+  },
+  {
     id: 6,
     name: '官方原厂镜像',
     tag: '回滚',

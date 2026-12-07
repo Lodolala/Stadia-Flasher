@@ -77,6 +77,14 @@ FIRMWARES: dict[int, Firmware] = {
         "normal",
         "18D1:9400",
     ),
+    7: Firmware(
+        7,
+        "无音频兼容版（Xbox 360）",
+        "bruce_pvt_xbox_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
+        "e2d681121fd9248c2c34e7948f93a96b48249fa1e744552a4885272a04a82c72",
+        "xbox",
+        "045E:028E",
+    ),
     6: Firmware(
         6,
         "官方原厂镜像（回滚）",
