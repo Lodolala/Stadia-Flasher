@@ -39,8 +39,9 @@ type Firmware = {
   badge?: string
 }
 
-// All three builds share the same feature set.
-const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区']
+// All builds share the same feature set, including 3.5mm headset support
+// over wired USB (MSOS composite descriptor on options 1/2, native on option 3).
+const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区', '有线模式耳机可用']
 
 const FIRMWARES: Firmware[] = [
   {
@@ -48,7 +49,7 @@ const FIRMWARES: Firmware[] = [
     name: '圆形去死区',
     tag: '推荐',
     desc: '有线和蓝牙共用一条曲线，外圈接近正圆',
-    becomes: '045E:028E · Xbox 360',
+    becomes: '045E:02FF · Xbox 手柄',
     tint: '66, 133, 244',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
@@ -59,7 +60,7 @@ const FIRMWARES: Firmware[] = [
     name: '方形去死区',
     tag: '方形包络',
     desc: '去死区但保留方形包络，对角可到 1.41',
-    becomes: '045E:028E · Xbox 360',
+    becomes: '045E:02FF · Xbox 手柄',
     tint: '251, 188, 4',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
