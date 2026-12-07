@@ -47,9 +47,9 @@ const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区', '有线
 const FIRMWARES: Firmware[] = [
   {
     id: 1,
-    name: '圆形死区 · 原厂按键',
+    name: '圆形死区 · 原厂（截图=Share）',
     tag: '推荐',
-    desc: '外圈接近正圆，助理/截图保持原厂（蓝牙下截图 = Share）',
+    desc: '外圈接近正圆。助理键无功能；截图键 = Share（Xbox 分享键），仅蓝牙下生效',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '66, 133, 244',
     platform: 'Xbox 固件',
@@ -58,20 +58,20 @@ const FIRMWARES: Firmware[] = [
   },
   {
     id: 2,
-    name: '圆形死区 · L3/R3',
-    tag: 'L3/R3',
-    desc: '圆形手感，助理→L3、截图→R3，有线与蓝牙都生效',
+    name: '圆形死区 · L3/R3（摇杆按下）',
+    tag: '摇杆按下',
+    desc: '圆形手感。助理键 = 左摇杆按下（L3），截图键 = 右摇杆按下（R3），有线与蓝牙都生效',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '66, 133, 244',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
-    badge: 'L3/R3',
+    badge: 'L3/R3 摇杆按下',
   },
   {
     id: 3,
-    name: '方形死区 · 原厂按键',
+    name: '方形死区 · 原厂（截图=Share）',
     tag: '方形包络',
-    desc: '去死区但保留原厂方形包络，对角可到 1.41，按键不映射',
+    desc: '保留原厂方形包络，对角可到 1.41。助理键无功能；截图键 = Share（Xbox 分享键），仅蓝牙下生效',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '251, 188, 4',
     platform: 'Xbox 固件',
@@ -80,14 +80,14 @@ const FIRMWARES: Firmware[] = [
   },
   {
     id: 4,
-    name: '方形死区 · L3/R3',
-    tag: '方形 + L3/R3',
-    desc: '方形包络 + 助理→L3、截图→R3',
+    name: '方形死区 · L3/R3（摇杆按下）',
+    tag: '方形 + 摇杆按下',
+    desc: '方形包络。助理键 = 左摇杆按下（L3），截图键 = 右摇杆按下（R3），有线与蓝牙都生效',
     becomes: '045E:02FF · Xbox 手柄',
     tint: '251, 188, 4',
     platform: 'Xbox 固件',
     features: COMMON_FEATURES,
-    badge: 'L3/R3',
+    badge: 'L3/R3 摇杆按下',
   },
   {
     id: 5,
@@ -943,10 +943,10 @@ export default function App() {
                         </div>
                         <div className="mt-2 flex gap-2">
                           <PickButton active={keyMode === 'stock'} onClick={() => pickKeys('stock')}>
-                            原厂（不映射）
+                            原厂（截图键 = Share）
                           </PickButton>
                           <PickButton active={keyMode === 'l3r3'} onClick={() => pickKeys('l3r3')}>
-                            L3 / R3
+                            L3 / R3（左右摇杆按下）
                           </PickButton>
                         </div>
                       </div>
