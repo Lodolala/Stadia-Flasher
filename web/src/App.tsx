@@ -1098,6 +1098,60 @@ export default function App() {
                       center
                       className="mt-2 max-w-sm text-balance text-[13px] text-mist-400"
                     />
+                    <div className="mt-5 w-full max-w-md rounded-xl border border-white/[.07] bg-white/[.025] px-3.5 py-3 text-left">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-[13px] font-medium text-mist-200">重复手柄条目</div>
+                          <div className="mt-1 text-[11.5px] leading-relaxed text-mist-500">
+                            有线耳机版在少数电脑上会被系统识别成两个手柄。检查后如有多余条目，可在这里清理，耳机与手柄都不受影响。
+                          </div>
+                        </div>
+                        <ShinyButton
+                          variant="ghost"
+                          onClick={f.checkHandles}
+                          disabled={f.handles.checking || f.handles.cleaning}
+                        >
+                          {f.handles.checking ? '检测中' : '检测'}
+                        </ShinyButton>
+                      </div>
+
+                      {f.handles.count !== null && (
+                        <div className="mt-3 rounded-lg border border-white/[.06] bg-black/20 px-3 py-2">
+                          <div className="flex items-center justify-between text-[12.5px]">
+                            <span className="text-mist-300">
+                              {f.handles.count === 1
+                                ? '检测到 1 个手柄 · 正常'
+                                : f.handles.count > 1
+                                  ? `检测到 ${f.handles.count} 个手柄 · 存在重复条目`
+                                  : '没有检测到手柄'}
+                            </span>
+                            {f.handles.count > 1 && (
+                              <ShinyButton
+                                onClick={f.cleanHandles}
+                                disabled={f.handles.cleaning}
+                              >
+                                {f.handles.cleaning ? '清理中' : '清理重复条目'}
+                              </ShinyButton>
+                            )}
+                          </div>
+                          {f.handles.note && (
+                            <div className="mt-1.5 text-[11.5px] text-mist-500">{f.handles.note}</div>
+                          )}
+                          {f.handles.removed !== null && f.handles.count !== null && (
+                            <div className="mt-1 text-[11.5px] text-ok">
+                              已清理 {f.handles.removed} 个节点，重新插拔一次手柄后生效
+                            </div>
+                          )}
+                          {f.handles.log.length > 0 && (
+                            <div className="mt-2 max-h-24 space-y-0.5 overflow-auto font-mono text-[10.5px] leading-relaxed text-mist-600">
+                              {f.handles.log.map((line, idx) => (
+                                <div key={idx} className="break-all">{line}</div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

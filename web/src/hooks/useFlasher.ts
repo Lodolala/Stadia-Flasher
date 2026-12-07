@@ -36,6 +36,15 @@ export type Phase =
   | 'fuse'
   | 'fuse_burning'
 
+export type HandlesState = {
+  count: number | null
+  checking: boolean
+  cleaning: boolean
+  removed: number | null
+  note: string
+  log: string[]
+}
+
 export type BackupProgress = { done: number; total: number; rate_kb: number; eta_s: number }
 
 export const PREVIEW_PHASES: Phase[] = [
@@ -113,6 +122,14 @@ export function useFlasher() {
   const [driverInstalling, setDriverInstalling] = useState(false)
   const [driverInstallNote, setDriverInstallNote] = useState('')
   const [driverInstallLog, setDriverInstallLog] = useState<string[]>([])
+  const [handles, setHandles] = useState<HandlesState>({
+    count: null,
+    checking: false,
+    cleaning: false,
+    removed: null,
+    note: '',
+    log: [],
+  })
   const wsRef = useRef<WebSocket | null>(null)
   const seenSdpStateRef = useRef<string | null>(null)
   const fuseBurnedRef = useRef(false)
@@ -298,6 +315,36 @@ export function useFlasher() {
             pushLog(d.note)
             break
           }
+          case 'handles_check': {
+            const d = msg.data as { count: number }
+            setHandles((prev) => ({ ...prev, checking: false, count: d.count }))
+            pushLog(
+              d.count === 1
+                ? '[重复条目] 系统只识别到 1 个手柄，正常'
+                : d.count > 1
+                  ? `[重复条目] 检测到 ${d.count} 个手柄，可以清理重复节点`
+                  : '[重复条目] 当前没有检测到手柄',
+            )
+            break
+          }
+          case 'handles_clean': {
+            const d = msg.data as {
+              phase: 'starting' | 'done'
+              ok: boolean
+              removed: number
+              note: string
+              log?: string[]
+            }
+            setHandles((prev) => ({
+              ...prev,
+              cleaning: d.phase === 'starting',
+              removed: d.phase === 'done' ? d.removed : prev.removed,
+              note: d.note,
+              log: d.log && d.log.length ? d.log : prev.log,
+            }))
+            pushLog(`[重复条目] ${d.note}`)
+            break
+          }
           case 'driver_ok': {
             const ok = msg.data === true
             driverInFlightRef.current = false
@@ -473,6 +520,16 @@ export function useFlasher() {
     },
     [send],
   )
+
+  const checkHandles = useCallback(() => {
+    setHandles((prev) => ({ ...prev, checking: true, count: null, note: '' }))
+    send({ cmd: 'check_handles' })
+  }, [send])
+
+  const cleanHandles = useCallback(() => {
+    setHandles((prev) => ({ ...prev, cleaning: true, removed: null, note: '', log: [] }))
+    send({ cmd: 'clean_handles' })
+  }, [send])
 
   const installDriver = useCallback(() => send({ cmd: 'install_driver' }), [send])
   const installDriverManual = useCallback(() => send({ cmd: 'open_zadig' }), [send])
@@ -778,6 +835,9 @@ export function useFlasher() {
           : driverState,
     driverNote,
     driverSteps,
+    handles,
+    checkHandles,
+    cleanHandles,
     reset,
   }
 }

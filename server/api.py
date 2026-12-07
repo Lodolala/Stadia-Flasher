@@ -255,43 +255,50 @@ async def ws_endpoint(ws: WebSocket) -> None:
             )
         return f"{type(exc).__name__}: {msg}"
 
-    async def cleanup_duplicate_hid() -> None:
-        """删掉同一个手柄被重复注册的 HID 节点，让系统只显示一个手柄。
+    async def do_check_handles() -> None:
+        """统计系统当前识别到几个手柄（XInput），供完成后的一步展示。"""
+        count = await asyncio.to_thread(hid_cleanup.count_xinput)
+        emit("log", f"[重复条目] 检测到 {count} 个手柄")
+        await outbox.put({"type": "handles_check", "data": {"count": count}})
 
-        有线耳机要求复合设备，而复合设备里的 HID 集合可能被 xinputhid 再注册成
-        第二个 XInput 设备。删除该节点并重新扫描后，Windows 会改绑通用 HID 驱动，
-        手柄和耳机都不受影响。
-        """
+    async def do_clean_handles() -> None:
+        """清理同一只手柄被重复注册的 HID 节点（需要一次 UAC）。"""
         count = await asyncio.to_thread(hid_cleanup.count_xinput)
         if count == 1:
-            emit("log", "[重复条目] 系统只识别到 1 个手柄，无需清理")
+            await outbox.put(
+                {
+                    "type": "handles_clean",
+                    "data": {"phase": "done", "ok": True, "removed": 0,
+                             "note": "系统只识别到 1 个手柄，无需清理", "log": []},
+                }
+            )
             return
-        if count == 0:
-            emit("log", "[重复条目] 当前没有检测到手柄，跳过清理")
-            return
-        if count < 0:
-            emit("log", "[重复条目] 无法读取 XInput 数量，跳过清理")
-            return
-        emit("log", f"[重复条目] 检测到 {count} 个手柄，开始清理重复节点")
         ok, note = await asyncio.to_thread(hid_cleanup.launch)
         emit("log", f"[重复条目] {note}")
+        await outbox.put(
+            {"type": "handles_clean",
+             "data": {"phase": "starting", "ok": ok, "removed": 0, "note": note, "log": []}}
+        )
         if not ok:
             return
-        deadline = time.time() + 30
+        deadline = time.time() + 40
         while time.time() < deadline:
             await asyncio.sleep(0.5)
             status = await asyncio.to_thread(hid_cleanup.read_status)
             if status is None:
                 continue
-            for line in status.get("log", []):
-                emit("log", f"[重复条目] {line}")
-            removed = int(status.get("removed", 0) or 0)
-            if removed:
-                emit("log", f"[重复条目] 已清理 {removed} 个重复节点，现在应该只显示一个手柄")
-            else:
-                emit("log", "[重复条目] 没有需要清理的节点")
+            await outbox.put(
+                {"type": "handles_clean",
+                 "data": {"phase": "done", "ok": bool(status.get("ok")),
+                          "removed": int(status.get("removed", 0) or 0),
+                          "note": "清理完成", "log": status.get("log", [])}}
+            )
             return
-        emit("log", "[重复条目] 等待清理结果超时，可在设备管理器里确认")
+        await outbox.put(
+            {"type": "handles_clean",
+             "data": {"phase": "done", "ok": False, "removed": 0,
+                      "note": "等待清理结果超时，可在设备管理器里确认", "log": []}}
+        )
 
     async def do_flash(fid: int) -> None:
         if not _begin_task():
@@ -301,7 +308,6 @@ async def ws_endpoint(ws: WebSocket) -> None:
             result = await asyncio.to_thread(flasher.flash, fid, emit, _TASK_CANCEL)
             emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
-            await cleanup_duplicate_hid()
         except flasher.FlashCancelled as exc:
             emit("log", f"[取消] {exc}")
             await outbox.put({"type": "cancelled", "data": str(exc)})
@@ -521,6 +527,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif cmd == "cancel":
                 _TASK_CANCEL.set()
                 await outbox.put({"type": "log", "data": "已请求取消，正在停止…"})
+            elif cmd == "check_handles":
+                asyncio.create_task(do_check_handles())
+            elif cmd == "clean_handles":
+                asyncio.create_task(do_clean_handles())
             elif cmd == "open_zadig":
                 ok, note = await asyncio.to_thread(launch_zadig_elevated)
                 await outbox.put(
