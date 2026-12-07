@@ -6,7 +6,7 @@
 
 一个给 **Google Stadia 手柄** 用的 Windows 桌面刷机工具。双击 exe 就能用：识别手柄、引导进入 SDP、选固件、刷写、备份原厂镜像、刷入自定义镜像，全部在图形界面里完成。
 
-> 本项目是独立桌面应用；底层刷机逻辑来自 [Stadia-Xbox-Firmware](https://github.com/YUYEYU1412/Stadia-Xbox-Firmware)，其中 Stadia 模式 1000Hz 固件采用 [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware)（MIT）的实现。
+> 本项目是独立桌面应用；底层刷机逻辑来自 [Stadia-Xbox-Firmware](https://github.com/Lodolala/Stadia-Xbox-Firmware)，其中 Stadia 模式 1000Hz 固件采用 [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware)（MIT）的实现。
 
 ---
 
@@ -30,7 +30,7 @@
 
 ## 快速开始
 
-1. 到 [Releases](https://github.com/YUYEYU1412/Stadia-Flasher/releases) 下载 `StadiaFlasher.exe`。
+1. 到 [Releases](https://github.com/Lodolala/Stadia-Flasher/releases) 下载 `StadiaFlasher.exe`。
 2. 用**能传数据的 USB-C 线**把手柄连到电脑本体，不要经过只供电的 Hub。
 3. 双击 exe。首次运行若 SmartScreen 提示「未知发布者」，点 **更多信息 → 仍要运行**。
 4. 点「开始检测」，按界面上的官方插画三步进入 SDP：
@@ -146,7 +146,7 @@ pywebview（系统 WebView2）→ PyInstaller onefile exe
 ## 从源码构建
 
 ```bash
-git clone https://github.com/YUYEYU1412/Stadia-Flasher.git
+git clone https://github.com/Lodolala/Stadia-Flasher.git
 cd Stadia-Flasher
 
 # 1. Python 依赖

@@ -714,7 +714,7 @@ export default function App() {
           </div>
           <div className="space-y-2 text-[11.5px] leading-relaxed text-mist-600">
             <a
-              href="https://github.com/YUYEYU1412/Stadia-Flasher"
+              href="https://github.com/Lodolala/Stadia-Flasher"
               target="_blank"
               rel="noopener noreferrer"
               className="block text-mist-600 underline decoration-mist-600/40 underline-offset-2 transition-colors hover:text-mist-400"
