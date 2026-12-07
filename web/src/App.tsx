@@ -856,7 +856,7 @@ export default function App() {
                       </button>
                     </div>
                     <BlurCopy
-                      text="备份走受限 flashloader 逐字读，约 20 分钟 / 1MB，可随时取消。刷入本地镜像会先解析分区和目标，确认后再写；想恢复出厂直接用「刷入官方原厂镜像」。"
+                      text="备份走受限 flashloader 逐字读，约 20 分钟 / 1MB，可随时取消。刷入本地镜像会先解析分区和目标，确认后再写；想恢复出厂用「刷入官方原厂镜像」；刷完起不来（黑屏/马达长震）时用「救砖：切回 App B 启动」，它会切到原厂固件所在的 B 分区。"
                       className="mt-1.5 text-[13px] leading-relaxed text-mist-400"
                     />
                     <div className="mt-5 flex flex-wrap gap-2">
@@ -868,6 +868,9 @@ export default function App() {
                       </MagButton>
                       <MagButton variant="ghost" onClick={() => f.flash(6)}>
                         刷入官方原厂镜像（回滚）
+                      </MagButton>
+                      <MagButton variant="ghost" onClick={f.recoverAppB}>
+                        救砖：切回 App B 启动
                       </MagButton>
                       <MagButton variant="ghost" onClick={() => fileRef.current?.click()}>
                         刷入本地镜像

@@ -255,6 +255,21 @@ async def ws_endpoint(ws: WebSocket) -> None:
             )
         return f"{type(exc).__name__}: {msg}"
 
+    async def do_recover_app_b() -> None:
+        """救砖：切回 App B 启动原厂固件。"""
+        if not _begin_task():
+            await outbox.put({"type": "error", "data": "已有任务在进行"})
+            return
+        try:
+            result = await asyncio.to_thread(flasher.recover_app_b, emit)
+            emit("log", f"[救砖完成] {result}")
+            await outbox.put({"type": "done", "data": result})
+        except Exception as exc:  # noqa: BLE001
+            emit("log", f"[救砖失败] {type(exc).__name__}: {exc}")
+            await outbox.put({"type": "error", "data": str(exc)})
+        finally:
+            _end_task()
+
     async def do_check_handles() -> None:
         """统计系统当前识别到几个手柄（XInput），供完成后的一步展示。"""
         count = await asyncio.to_thread(hid_cleanup.count_xinput)
@@ -527,6 +542,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif cmd == "cancel":
                 _TASK_CANCEL.set()
                 await outbox.put({"type": "log", "data": "已请求取消，正在停止…"})
+            elif cmd == "recover_app_b":
+                asyncio.create_task(do_recover_app_b())
             elif cmd == "check_handles":
                 asyncio.create_task(do_check_handles())
             elif cmd == "clean_handles":

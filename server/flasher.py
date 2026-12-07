@@ -434,6 +434,24 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     return {"state": final, "firmware": fw.name, "becomes": fw.becomes}
 
 
+def recover_app_b(emit: Emit) -> dict:
+    """救砖：把引导槽切回 App B（原厂固件所在分区）并复位。
+
+    写入失败或刷入的镜像无法启动时，原厂固件通常仍完整地留在 App B；
+    bootloader 依据 GPR6 选择分区（1=A，2=B），把 GPR6 设为 2 就能回到原厂。
+    """
+    emit("progress", 20)
+    emit("log", "确保 flashloader 已就绪…")
+    ensure_flashloader(emit)
+    emit("progress", 60)
+    _run("rollback_to_original.py", [], emit, "切换引导槽到 App B")
+    emit("progress", 90)
+    final = _wait_for({"normal"}, 60, emit, "等待设备回到原厂模式")
+    emit("progress", 100)
+    emit("log", f"已切回 App B：{final.get('label')}")
+    return {"state": final, "firmware": "rollback", "becomes": "18D1:9400 · Stadia"}
+
+
 # --------------------------------------------------------------- custom image
 
 def inspect_image(path: str) -> dict:

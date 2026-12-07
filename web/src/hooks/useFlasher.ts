@@ -521,6 +521,11 @@ export function useFlasher() {
     [send],
   )
 
+  const recoverAppB = useCallback(() => {
+    setError(null)
+    send({ cmd: 'recover_app_b' })
+  }, [send])
+
   const checkHandles = useCallback(() => {
     setHandles((prev) => ({ ...prev, checking: true, count: null, note: '' }))
     send({ cmd: 'check_handles' })
@@ -837,6 +842,7 @@ export function useFlasher() {
     driverSteps,
     handles,
     checkHandles,
+    recoverAppB,
     cleanHandles,
     reset,
   }
