@@ -658,6 +658,14 @@ export default function App() {
             </div>
           </div>
           <div className="space-y-2 text-[11.5px] leading-relaxed text-mist-600">
+            <a
+              href="https://github.com/YUYEYU1412/Stadia-Flasher"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block text-mist-600 underline decoration-mist-600/40 underline-offset-2 transition-colors hover:text-mist-400"
+            >
+              · 跳转到 GitHub 项目
+            </a>
             <p>· 全程只有烧熔丝不可逆</p>
             <p>· 刷写中不要拔线、断电</p>
             {device?.serial && <p className="font-mono text-[10.5px]">SN {device.serial}</p>}
