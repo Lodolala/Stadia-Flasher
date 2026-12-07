@@ -201,6 +201,12 @@ def check_fuse(emit: Emit) -> dict:
     st = probe_state()
     emit("state", st)
     if st["state"] not in SDP_STATES:
+        if st["state"] == "flashloader":
+            # The flashloader is already running, which means the SDP stage (and
+            # the fuse decision that goes with it) has been handled. Report
+            # burned so the UI does not bounce back to the fuse page.
+            fuse_state.set(True)
+            return {"burned": True, "state": st, "note": "flashloader 已在运行，跳过熔丝检查"}
         return {"burned": None, "state": st, "note": "当前不在 SDP，跳过熔丝读取"}
 
     if st["state"] == "sdp_fused":
