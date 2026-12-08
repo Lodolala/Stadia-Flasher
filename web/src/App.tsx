@@ -499,8 +499,6 @@ export default function App() {
   const pickOther = (id: number) => setSelected(id)
   // 只有 1–4 是 Xbox 固件，名称选项对 Stadia 模式 / 原厂镜像不适用
   const isXboxFirmware = selected >= 1 && selected <= 4
-  const suffixInputRef = useRef<HTMLInputElement | null>(null)
-  const suffixComposingRef = useRef(false)
   const [lastXboxId, setLastXboxId] = useState(1)
   useEffect(() => {
     if (selected >= 1 && selected <= 4) setLastXboxId(selected)
@@ -997,103 +995,32 @@ export default function App() {
                             <span className="text-[11px] text-mist-600">该固件不是 Xbox 身份，名称选项不适用</span>
                           )}
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          <PickButton
-                            active={f.btNameMode === 'stadia'}
-                            onClick={() => f.setBtNameMode('stadia')}
-                            disabled={!isXboxFirmware}
-                          >
-                            蓝牙 Stadia-编号
-                          </PickButton>
-                          <PickButton
-                            active={f.btNameMode === 'xbox'}
-                            onClick={() => f.setBtNameMode('xbox')}
-                            disabled={!isXboxFirmware}
-                          >
-                            蓝牙 Xbox-编号
-                          </PickButton>
-                          <PickButton
-                            active={f.btNameMode === 'fixed'}
-                            onClick={() => f.setBtNameMode('fixed')}
-                            disabled={!isXboxFirmware}
-                          >
-                            蓝牙 Xbox Wireless Controller
-                          </PickButton>
+
+                        <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-mist-400">
+                          <b className="text-mist-300">蓝牙</b>：由手柄自动生成
+                          <span className="font-mono text-mist-300"> Stadia</span> + 序列号后 4 位 +
+                          <span className="font-mono text-mist-300">-</span> + 蓝牙 MAC 后 2 字节
+                          <span className="text-mist-600">（如 StadiaSYDK-d278）</span>
                         </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <PickButton
-                            active={f.usbNameMode === 'stock'}
-                            onClick={() => f.setUsbNameMode('stock')}
-                            disabled={!isXboxFirmware}
-                          >
-                            有线 Stadia Controller
-                          </PickButton>
-                          <PickButton
-                            active={f.usbNameMode === 'xbox'}
-                            onClick={() => f.setUsbNameMode('xbox')}
-                            disabled={!isXboxFirmware}
-                          >
-                            有线 Xbox Wireless Controller
-                          </PickButton>
+
+                        <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-mist-400">
+                          <b className="text-mist-300">有线</b>：
+                          <span className="font-mono text-mist-300"> Stadia Controller rev. A</span>
+                          <span className="text-mist-600">（设备管理器与音频端点都显示这个名字）</span>
                         </div>
-                        {f.serialInfo?.serial && (
-                          <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 font-mono text-[11.5px] text-mist-400">
-                            手柄序列号：{f.serialInfo.serial}
-                            <span className="text-mist-600">（编号取后 4 位：{f.serialInfo.serial.slice(-4).toUpperCase()}）</span>
+
+                        {f.serialInfo?.serial ? (
+                          <div className="mt-2 font-mono text-[11px] text-mist-600">
+                            序列号 {f.serialInfo.serial}
+                          </div>
+                        ) : (
+                          <div className="mt-2 text-[11px] leading-relaxed text-mist-600">
+                            序列号未读到（已在 SDP 模式时无法读取），不影响刷写；名字由手柄自己生成。
                           </div>
                         )}
-                        {!f.serialInfo?.serial && (
-                          <div className="mt-2 rounded-lg border border-warn/30 bg-warn/[.08] px-2.5 py-2 text-[11.5px] leading-relaxed text-warn">
-                            当前读不到序列号（已在 SDP / flashloader 模式时无法读取）。
-                            序列号印在<b>手柄背面右下角</b>的标签上，取<b>后 4 位</b>填到下方；也可以按自己喜好随便填 4 位。
-                          </div>
-                        )}
-                        <div className="mt-3 text-[11px] leading-relaxed text-mist-600">
+
+                        <div className="mt-2 text-[11px] leading-relaxed text-mist-600">
                           改名后若设备管理器仍显示旧名字，稍等片刻会自动刷新；拔插一次手柄也可以让它更快更新。
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <span className="text-[11.5px] text-mist-500">编号后缀</span>
-                          <input
-                            ref={suffixInputRef}
-                            defaultValue={f.btSuffix}
-                            onCompositionStart={() => {
-                              suffixComposingRef.current = true
-                            }}
-                            onChange={(e) => {
-                              const clean = e.target.value.replace(/[^A-Za-z0-9]/g, '')
-                              if (suffixComposingRef.current) {
-                                // 组合期间绝不能碰 DOM：一改就会打断输入法，把已输入的字符吃掉
-                                f.setBtSuffix(clean)
-                                return
-                              }
-                              if (e.target.value !== clean) e.target.value = clean
-                              f.setBtSuffix(clean.slice(0, 4))
-                            }}
-                            onCompositionEnd={(e) => {
-                              suffixComposingRef.current = false
-                              const el = e.target as HTMLInputElement
-                              // 等输入法把字符真正提交到 DOM 后再过滤、截断
-                              window.requestAnimationFrame(() => {
-                                const clean = el.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 4)
-                                el.value = clean
-                                f.setBtSuffix(clean)
-                              })
-                            }}
-                            onBlur={(e) => {
-                              const el = e.target as HTMLInputElement
-                              el.value = el.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 4)
-                              f.setBtSuffix(el.value)
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') e.preventDefault()
-                            }}
-                            placeholder={f.serialInfo?.serial ? f.serialInfo.serial.slice(-4) : 'SYDK'}
-                            maxLength={12}
-                            className="w-20 rounded-md border border-white/10 bg-black/30 px-2 py-1 font-mono text-[12px] text-mist-200 placeholder:text-mist-600 focus:border-white/25 focus:outline-none"
-                          />
-                          <span className="text-[11px] leading-relaxed text-mist-600">
-                            仅限英文大小写字母和数字，最多 4 位；留空则用序列号后 4 位
-                          </span>
                         </div>
                       </div>
 

@@ -38,7 +38,7 @@ export type Phase =
 
 export type SerialInfo = { serial: string; blocked: boolean }
 
-export type BtNameMode = 'stadia' | 'xbox' | 'fixed'
+export type BtNameMode = 'stadia' | 'xbox' | 'fixed' | 'auto'
 export type UsbNameMode = 'stock' | 'xbox'
 
 export type UpdateInfo = { current: string; latest: string; url: string; newer: boolean }
@@ -133,8 +133,8 @@ export function useFlasher() {
   const [driverInstallNote, setDriverInstallNote] = useState('')
   const [driverInstallLog, setDriverInstallLog] = useState<string[]>([])
   const [serialInfo, setSerialInfo] = useState<SerialInfo | null>(null)
-  const [btNameMode, setBtNameMode] = useState<BtNameMode>('stadia')
-  const [usbNameMode, setUsbNameMode] = useState<UsbNameMode>('xbox')
+  const [btNameMode, setBtNameMode] = useState<BtNameMode>('auto')
+  const [usbNameMode, setUsbNameMode] = useState<UsbNameMode>('stock')
   const [btSuffix, setBtSuffix] = useState('')
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheck | null>(null)

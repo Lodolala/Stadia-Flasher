@@ -42,7 +42,7 @@ FIRMWARES: dict[int, Firmware] = {
         1,
         "圆形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_circle_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "a9e540006c6736444fa40f6b7012eb2cc5857ac68023626539a80d33bfa74a68",
+        "79c533da9cad4969c43bd8228a3694759898bd749178895181a70fddad00ee38",
         "xbox",
         "045E:02F0",
     ),
@@ -50,7 +50,7 @@ FIRMWARES: dict[int, Firmware] = {
         2,
         "圆形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_circle_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "1e005bec5bacb169eac629509e6d39574e2f9e6ba3f026c7d231b7fe8b5c1dfa",
+        "d8dd515af66a3c46a8d9f6a7e8fdce68ff74ab6dd2395bbd6b51b0affbf22acb",
         "xbox",
         "045E:02F0",
     ),
@@ -58,7 +58,7 @@ FIRMWARES: dict[int, Firmware] = {
         3,
         "方形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_square_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "cc055e7f1364e14dd5b871edab82cb491636f69647e632aa55d62882b2769216",
+        "834449416e4b2e8788a9776c8ac45bf2ba81da1c03ada2e208ef47507b55efb8",
         "xbox",
         "045E:02F0",
     ),
@@ -66,7 +66,7 @@ FIRMWARES: dict[int, Firmware] = {
         4,
         "方形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_square_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "e19eeef4a6fd15addf8065bac7185b7524c91473ce4218fd0673039a29da1dae",
+        "2cabd27862cf826b9d2bcc617b8b15328679c2f94f03d6f303b76c884115720b",
         "xbox",
         "045E:02F0",
     ),
@@ -460,7 +460,7 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None,
         bt_name, usb_name = build_names(bt_mode or BT_NAME_STADIA, usb_mode or USB_NAME_STOCK, serial, suffix, custom_bt)
         tmp = Path(tempfile.gettempdir()) / f"stadia-named-{fw.id}.bin"
         patch_names(fw.path, tmp, bt_name, usb_name)
-        emit("log", f"[命名] 序列号：{serial or '未读到（用 0000）'}  蓝牙名：{bt_name}  有线名：{usb_name}")
+        emit("log", f"[命名] 序列号：{serial or '未读到（用 0000）'}  蓝牙名：{bt_name or '自动生成（原厂模板）'}  有线名：{usb_name}")
         target = tmp
 
     # Check the fuse BEFORE loading the flashloader. Loading it turns the
@@ -515,6 +515,7 @@ NAME_FIELD_LEN = 25
 BT_NAME_STADIA = "stadia"
 BT_NAME_XBOX = "xbox"
 BT_NAME_FIXED = "fixed"
+BT_NAME_AUTO = "auto"   # 原厂模板自动生成（Stadia + 序列号后4位 + - + MAC后2字节）
 USB_NAME_STOCK = "stock"
 USB_NAME_XBOX = "xbox"
 
@@ -536,7 +537,9 @@ def build_names(bt_mode: str, usb_mode: str, serial: str = "", suffix: str = "",
     else:
         suffix = serial[-4:] if len(serial) >= 4 else "0000"
 
-    if bt_mode == BT_NAME_FIXED:
+    if bt_mode == BT_NAME_AUTO:
+        bt = ""            # 空表示让固件自己按模板生成
+    elif bt_mode == BT_NAME_FIXED:
         bt = BT_NAME_FIXED_TEXT
     elif bt_mode == BT_NAME_XBOX:
         bt = f"Xbox-{suffix}"
@@ -545,6 +548,11 @@ def build_names(bt_mode: str, usb_mode: str, serial: str = "", suffix: str = "",
 
     usb = USB_NAME_XBOX_TEXT if usb_mode == USB_NAME_XBOX else USB_NAME_STOCK_TEXT
     return bt, usb
+
+
+BLE_KEY_ADDR = 0x6011FD00   # 固件代码读的 "BleName" 字符串（字符串表里那份）
+BLE_KEY_AUTO_OFFSET = 6     # "BleName" 最后一个字母的位置
+BLE_KEY_AUTO_BYTE = ord("Y")  # 改成 "BleNamY" → 固件读不到，改走模板自动生成
 
 
 def patch_names(src: Path, dst: Path, bt_name: str, usb_name: str) -> None:
@@ -556,7 +564,17 @@ def patch_names(src: Path, dst: Path, bt_name: str, usb_name: str) -> None:
         off = addr - FLASH_BASE
         data[off:off + NAME_FIELD_LEN] = raw + b"\x00" * (NAME_FIELD_LEN - len(raw))
 
-    put(BLE_NAME_VALUE_ADDR, bt_name)
+    key_off = BLE_KEY_ADDR + BLE_KEY_AUTO_OFFSET - FLASH_BASE
+    if bt_name:
+        # 自定义名：键名必须是 "BleName"，固件才能读到我们写进去的值
+        if data[key_off:key_off + 1] == bytes([BLE_KEY_AUTO_BYTE]):
+            data[key_off] = ord("e")
+        put(BLE_NAME_VALUE_ADDR, bt_name)
+    else:
+        # 自动模式：把键名改成 "BleNamY"，固件读不到就会用模板生成
+        # Stadia<序列号后4><-MAC后2>
+        if data[key_off:key_off + 1] == b"e":
+            data[key_off] = BLE_KEY_AUTO_BYTE
     put(PRODUCT_STRING_ADDR, usb_name)
     dst.write_bytes(bytes(data))
 

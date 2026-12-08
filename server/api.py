@@ -582,8 +582,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 emit("log", f"前端阶段: {msg.get('phase')}")
             elif cmd == "flash":
                 asyncio.create_task(do_flash(int(msg.get("firmware", 1)),
-                                             str(msg.get("bt_name", "")),
-                                             str(msg.get("usb_name", "")),
+                                             str(msg.get("bt_name", "") or "auto"),
+                                             str(msg.get("usb_name", "") or "stock"),
                                              str(msg.get("bt_suffix", "")),
                                              str(msg.get("bt_custom", ""))))
             elif cmd == "flash_file":
