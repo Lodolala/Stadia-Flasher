@@ -235,6 +235,7 @@ A：不要这么做。刷写期间请保持窗口和 USB 连接稳定。
 
 ## 致谢
 
+- [Lodolala/Stadia-Xbox-Firmware](https://github.com/Lodolala/Stadia-Xbox-Firmware) — 本工具内置的固件来源：3.5mm 耳机孔与麦克风修复、耳机免驱（MS OS 复合描述符）、助理/截图 → L3/R3 映射、双链路去死区、蓝牙震动修复、Xbox 设备名
 - [rinkehorb/stadia-rate-firmware](https://github.com/rinkehorb/stadia-rate-firmware) — Stadia 原厂身份 + 1000Hz 实现，MIT
 - [reactbits.dev](https://reactbits.dev) — 动画组件源码
 - [pbatard/libwdi / Zadig](https://github.com/pbatard/libwdi) — WinUSB 驱动安装
