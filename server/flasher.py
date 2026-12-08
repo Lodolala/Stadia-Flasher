@@ -42,7 +42,7 @@ FIRMWARES: dict[int, Firmware] = {
         1,
         "圆形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_circle_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "668fdfe779e6c01f0b3c93cc276bba83740766619c3969b64b13fb8bead36389",
+        "a9e540006c6736444fa40f6b7012eb2cc5857ac68023626539a80d33bfa74a68",
         "xbox",
         "045E:02F0",
     ),
@@ -50,7 +50,7 @@ FIRMWARES: dict[int, Firmware] = {
         2,
         "圆形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_circle_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "f207877e40d310353be2069b9d20b85b24eff7aae7ede7208b2bf78b77b14cd4",
+        "1e005bec5bacb169eac629509e6d39574e2f9e6ba3f026c7d231b7fe8b5c1dfa",
         "xbox",
         "045E:02F0",
     ),
@@ -58,7 +58,7 @@ FIRMWARES: dict[int, Firmware] = {
         3,
         "方形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_square_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "be305f2fdcd3dc07403e257e9e16332c0268a5f7a1be32d839044a37e6219582",
+        "cc055e7f1364e14dd5b871edab82cb491636f69647e632aa55d62882b2769216",
         "xbox",
         "045E:02F0",
     ),
@@ -66,7 +66,7 @@ FIRMWARES: dict[int, Firmware] = {
         4,
         "方形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_square_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "f9b8829230f4b1627f2c007bdcead2b10af3f6da6b3e046ddc536f7e1188a7ff",
+        "e19eeef4a6fd15addf8065bac7185b7524c91473ce4218fd0673039a29da1dae",
         "xbox",
         "045E:02F0",
     ),
@@ -442,7 +442,7 @@ def assert_serial_supported(emit: Emit) -> None:
 
 def flash(firmware_id: int, emit: Emit, cancel: object | None = None,
           bt_mode: str = "", usb_mode: str = "", serial: str = "",
-          suffix: str = "") -> dict:
+          suffix: str = "", custom_bt: str = "") -> dict:
     """Full sequence. Raises FlashError on any unrecoverable problem."""
     fw = FIRMWARES.get(firmware_id)
     if fw is None:
@@ -457,7 +457,7 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None,
     # Stadia 模式 / 官方原厂镜像不是 Xbox 身份，名称选项对它无意义
     is_xbox = fw.becomes.startswith("045E")
     if is_xbox and (bt_mode or usb_mode):
-        bt_name, usb_name = build_names(bt_mode or BT_NAME_STADIA, usb_mode or USB_NAME_STOCK, serial, suffix)
+        bt_name, usb_name = build_names(bt_mode or BT_NAME_STADIA, usb_mode or USB_NAME_STOCK, serial, suffix, custom_bt)
         tmp = Path(tempfile.gettempdir()) / f"stadia-named-{fw.id}.bin"
         patch_names(fw.path, tmp, bt_name, usb_name)
         emit("log", f"[命名] 序列号：{serial or '未读到（用 0000）'}  蓝牙名：{bt_name}  有线名：{usb_name}")
@@ -523,7 +523,8 @@ USB_NAME_STOCK_TEXT = "Stadia Controller rev. A"
 USB_NAME_XBOX_TEXT = "Xbox Wireless Controller"
 
 
-def build_names(bt_mode: str, usb_mode: str, serial: str = "", suffix: str = "") -> tuple[str, str]:
+def build_names(bt_mode: str, usb_mode: str, serial: str = "", suffix: str = "",
+                custom: str = "") -> tuple[str, str]:
     """根据选项和手柄序列号生成（蓝牙名, USB 产品名）。
 
     serial 由调用方在"连接手柄"阶段缓存后传入——SDP / flashloader 模式下读不到。

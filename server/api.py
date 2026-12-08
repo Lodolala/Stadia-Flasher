@@ -359,7 +359,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             emit("log", f"[更新] 发现新版本 {info['latest']}（当前 {info['current']}）")
         await outbox.put({"type": "update", "data": info})
 
-    async def do_flash(fid: int, bt_mode: str = "", usb_mode: str = "", suffix: str = "") -> None:
+    async def do_flash(fid: int, bt_mode: str = "", usb_mode: str = "", suffix: str = "",
+                       custom_bt: str = "") -> None:
         if flasher.serial_blocked(_SERIAL.get("value", "")):
             msg = (
                 f"该手柄序列号 {_SERIAL['value']} 属于不支持的批次（前缀 91–94），不能刷写。"
@@ -373,7 +374,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         try:
             result = await asyncio.to_thread(
                 flasher.flash, fid, emit, _TASK_CANCEL, bt_mode, usb_mode,
-                _SERIAL.get("value", ""), suffix
+                _SERIAL.get("value", ""), suffix, custom_bt
             )
             emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
@@ -583,7 +584,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 asyncio.create_task(do_flash(int(msg.get("firmware", 1)),
                                              str(msg.get("bt_name", "")),
                                              str(msg.get("usb_name", "")),
-                                             str(msg.get("bt_suffix", ""))))
+                                             str(msg.get("bt_suffix", "")),
+                                             str(msg.get("bt_custom", ""))))
             elif cmd == "flash_file":
                 asyncio.create_task(do_flash_file(str(msg.get("path"))))
             elif cmd == "backup":
