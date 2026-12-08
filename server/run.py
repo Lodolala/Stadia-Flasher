@@ -97,49 +97,7 @@ def main() -> int:
     ap.add_argument(
         "--driver-status", default="", help="JSON status file for --install-driver"
     )
-    ap.add_argument(
-        "--clean-hid",
-        action="store_true",
-        help="elevated cleanup of duplicate HID gamepad nodes; no server, no window",
-    )
-    ap.add_argument(
-        "--clean-status", default="", help="JSON status file for --clean-hid"
-    )
     args = ap.parse_args()
-
-    if args.clean_hid:
-        import json  # noqa: PLC0415
-        from pathlib import Path  # noqa: PLC0415
-
-        import hid_cleanup  # noqa: PLC0415
-
-        result = hid_cleanup.clean_all()
-        if args.clean_status:
-            try:
-                target = Path(args.clean_status)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-            except OSError:
-                pass
-        return 0 if result.get("ok") else 2
-
-    if args.install_driver:
-        import json  # noqa: PLC0415
-        from pathlib import Path  # noqa: PLC0415
-
-        import silent_driver  # noqa: PLC0415
-
-        result = silent_driver.install_all()
-        if args.driver_status:
-            try:
-                target = Path(args.driver_status)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(
-                    json.dumps(result, ensure_ascii=False), encoding="utf-8"
-                )
-            except OSError:
-                pass
-        return 0 if result.get("ok") else 2
 
     import uvicorn  # noqa: PLC0415  (stream shim installed at import time)
     from api import app  # noqa: PLC0415

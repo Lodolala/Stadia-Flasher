@@ -41,33 +41,33 @@ FIRMWARES: dict[int, Firmware] = {
         1,
         "圆形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_circle_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "af62fdf2ef6f4b85ba06a189151858c8e99afe09038ddaebab7ccba25f879fed",
+        "bf19f343ca72b376c9754d54b9952c1a4b061aa171952e9af6f3b7f09c16a1ee",
         "xbox",
-        "045E:02FF",
+        "045E:02F0",
     ),
     2: Firmware(
         2,
         "圆形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_circle_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "5443c61ef3f585bc94ac7c537bdf9d13702b2aca1e6b64705960cc1c54b9a674",
+        "b3e4462305617ce9471db83c12c90726064ebca0fa51f1733fcae87fba2cd0b5",
         "xbox",
-        "045E:02FF",
+        "045E:02F0",
     ),
     3: Firmware(
         3,
         "方形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_square_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "8780aade209f5583e355d9c993e4a7a3cee368b9738ce948518f7e9654353589",
+        "bd8fa24801bf3fd0828fa0fd47d870e08303844b7bf062b8589f31cc97c87893",
         "xbox",
-        "045E:02FF",
+        "045E:02F0",
     ),
     4: Firmware(
         4,
         "方形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_square_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "3c4bf8466ae991b6ab10637edcf1188327d2e98d4c40ea34ce8ea938cba4024a",
+        "9ad880a57e3098c7a00bc7740ae925eaee27a46a82d8dd34dd35c4c5b683bfe4",
         "xbox",
-        "045E:02FF",
+        "045E:02F0",
     ),
     5: Firmware(
         5,
@@ -76,14 +76,6 @@ FIRMWARES: dict[int, Firmware] = {
         "4cc7010cb42c47c1ff4502fe57fabd7756ea74b79aac8cc0bc78a99c1559ab95",
         "normal",
         "18D1:9400",
-    ),
-    7: Firmware(
-        7,
-        "无音频兼容版（Xbox 360）",
-        "bruce_pvt_xbox_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "e2d681121fd9248c2c34e7948f93a96b48249fa1e744552a4885272a04a82c72",
-        "xbox",
-        "045E:028E",
     ),
     6: Firmware(
         6,
@@ -151,6 +143,46 @@ def usb_snapshot() -> list[str]:
         return []
 
 
+def detect_serial() -> str:
+    r"""读取手柄序列号。
+
+    Xbox 模式（045E:02FF/028E）下，Windows 设备实例名末段就是序列号
+    （如 USB\VID_045E&PID_02FF\9B270YCAC6SYDK）；SDP / flashloader 模式下
+    手柄不提供该字符串，返回空。
+    """
+    # 先看探测结果里有没有现成的
+    try:
+        for dev in probe_state().get("devices", []):
+            if dev.get("serial"):
+                return str(dev["serial"])
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 再从设备实例名里取（父设备实例末段）
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    ps = str(Path(windir) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    script = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "Get-PnpDevice -PresentOnly |"
+        "Where-Object { $_.InstanceId -match '^USB\\\\VID_045E&PID_(02FF|028E)\\\\[^&\\\\]+$' } |"
+        "ForEach-Object { ($_.InstanceId -split '\\\\')[-1] }"
+    )
+    try:
+        cp = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, timeout=25,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        text = ((cp.stdout or b"") + (cp.stderr or b"")).decode("mbcs", "replace")
+        for line in text.splitlines():
+            line = line.strip()
+            if line:
+                return line
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def _wait_for(states: set[str], timeout: float, emit: Emit, note: str) -> dict:
     deadline = time.time() + timeout
     last = None
@@ -164,9 +196,11 @@ def _wait_for(states: set[str], timeout: float, emit: Emit, note: str) -> dict:
         time.sleep(0.5)
 
     # 超时：把现场情况写给用户，而不是只报一句「超时」
-    emit("log", f"[诊断] {note} 超时，正在收集设备现场…")
+    emit("log", f"[诊断] {note} 超时，正在收集设备信息…")
     current = probe_state()
     emit("log", f"[诊断] 当前识别状态：{current.get('label')}（{current.get('backend')}）")
+    serial = detect_serial()
+    emit("log", f"[诊断] 手柄序列号：{serial}" if serial else "[诊断] 手柄序列号：未读取到（SDP / flashloader 模式下不可用）")
     abnormal = usb_snapshot()
     for line in abnormal[:8]:
         emit("log", f"[诊断] {line}")
@@ -383,6 +417,28 @@ def check_app_b(emit: Emit) -> None:
     _require_partition(_read_map(emit), 0x840000, "App B", emit)
 
 
+UNSUPPORTED_SERIAL_PREFIXES = ("91", "92", "93", "94")
+
+
+def serial_blocked(serial: str) -> bool:
+    """序列号前缀 91–94 的机器不支持刷写（官方固件与自制固件均不适用）。"""
+    s = (serial or "").strip().upper()
+    return len(s) >= 2 and s[:2] in UNSUPPORTED_SERIAL_PREFIXES
+
+
+def assert_serial_supported(emit: Emit) -> None:
+    serial = detect_serial()
+    if not serial:
+        emit("log", "[设备] 序列号未读取到（SDP / flashloader 模式下不可用），跳过批次检查")
+        return
+    emit("log", f"[设备] 序列号：{serial}")
+    if serial_blocked(serial):
+        raise FlashError(
+            f"该手柄序列号 {serial} 属于不支持的批次（前缀 91–94），不能刷写。"
+            "这类机器刷入后无法启动，请勿继续。"
+        )
+
+
 def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     """Full sequence. Raises FlashError on any unrecoverable problem."""
     fw = FIRMWARES.get(firmware_id)
@@ -391,6 +447,7 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
 
     emit("progress", 5)
     _check_cancel(cancel)
+    assert_serial_supported(emit)
     verify_firmware(fw, emit)
 
     # Check the fuse BEFORE loading the flashloader. Loading it turns the

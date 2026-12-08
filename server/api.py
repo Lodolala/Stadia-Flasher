@@ -19,7 +19,8 @@ from fastapi.staticfiles import StaticFiles
 import backup as backup_mod
 import flasher
 import fuse_state
-import hid_cleanup
+import selfcheck
+import update
 import silent_driver
 from driver import DRIVER_STEPS, launch_silent_install, launch_zadig_elevated
 from paths import web_dist
@@ -34,6 +35,9 @@ from probe import (
 from version import APP_VERSION
 
 app = FastAPI(title="Stadia Flasher")
+
+_SERIAL: dict[str, str] = {"value": ""}
+_UPDATE_CHECKED = False
 
 DIST = web_dist()
 
@@ -220,6 +224,18 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if st != last:
                 last = st
                 await outbox.put({"type": "state", "data": st})
+                # 原厂模式下一次读取序列号，用于 91–94 批次拦截
+                if st.get("state") == "normal" and not _SERIAL["value"]:
+                    info = await asyncio.to_thread(controller_info)
+                    serial = (info or {}).get("serial", "")
+                    if serial and serial != _SERIAL["value"]:
+                        _SERIAL["value"] = serial
+                        blocked = flasher.serial_blocked(serial)
+                        if blocked:
+                            emit("log", f"[警告] 序列号 {serial} 属于不支持刷写的批次（91–94）")
+                        await outbox.put(
+                            {"type": "serial", "data": {"serial": serial, "blocked": blocked}}
+                        )
             await asyncio.sleep(1.0)
 
     async def emit_driver_check() -> None:
@@ -264,58 +280,50 @@ async def ws_endpoint(ws: WebSocket) -> None:
             result = await asyncio.to_thread(flasher.recover_app_b, emit)
             emit("log", f"[救砖完成] {result}")
             await outbox.put({"type": "done", "data": result})
+            await run_selfcheck(result.get("becomes", ""))
         except Exception as exc:  # noqa: BLE001
             emit("log", f"[救砖失败] {type(exc).__name__}: {exc}")
             await outbox.put({"type": "error", "data": str(exc)})
         finally:
             _end_task()
 
-    async def do_check_handles() -> None:
-        """统计系统当前识别到几个手柄（XInput），供完成后的一步展示。"""
-        count = await asyncio.to_thread(hid_cleanup.count_xinput)
-        emit("log", f"[重复条目] 检测到 {count} 个手柄")
-        await outbox.put({"type": "handles_check", "data": {"count": count}})
+    async def run_selfcheck(becomes: str) -> None:
+        """刷完立刻验证：设备 ID、XInput 数量、音频端点。"""
+        try:
+            info = await asyncio.to_thread(selfcheck.run, becomes)
+        except Exception as exc:  # noqa: BLE001
+            emit("log", f"[自检] 执行失败：{type(exc).__name__}: {exc}")
+            return
+        ids = ", ".join(info.get("ids") or []) or "无"
+        emit("log", f"[自检] 设备状态：{info.get('label')}（{ids}）")
+        if info.get("expect"):
+            emit(
+                "log",
+                f"[自检] 设备 ID 匹配 {info['expect']}：{'是' if info.get('id_match') else '否'}",
+            )
+        pads = info.get("xinput", -1)
+        if pads >= 0:
+            emit("log", f"[自检] XInput 手柄数量：{pads}" + ("（正常）" if pads == 1 else "（异常，正常应为 1）"))
+        audio = info.get("audio") or []
+        emit("log", "[自检] 音频端点：" + ("、".join(audio) if audio else "未检测到（当前固件可能不带耳机）"))
+        verdict = "通过" if info.get("ok") else "有异常，建议照上面的日志排查"
+        emit("log", f"[自检] 结论：{verdict}")
+        await outbox.put({"type": "self_check", "data": info})
 
-    async def do_clean_handles() -> None:
-        """清理同一只手柄被重复注册的 HID 节点（需要一次 UAC）。"""
-        count = await asyncio.to_thread(hid_cleanup.count_xinput)
-        if count == 1:
-            await outbox.put(
-                {
-                    "type": "handles_clean",
-                    "data": {"phase": "done", "ok": True, "removed": 0,
-                             "note": "系统只识别到 1 个手柄，无需清理", "log": []},
-                }
-            )
-            return
-        ok, note = await asyncio.to_thread(hid_cleanup.launch)
-        emit("log", f"[重复条目] {note}")
-        await outbox.put(
-            {"type": "handles_clean",
-             "data": {"phase": "starting", "ok": ok, "removed": 0, "note": note, "log": []}}
-        )
-        if not ok:
-            return
-        deadline = time.time() + 40
-        while time.time() < deadline:
-            await asyncio.sleep(0.5)
-            status = await asyncio.to_thread(hid_cleanup.read_status)
-            if status is None:
-                continue
-            await outbox.put(
-                {"type": "handles_clean",
-                 "data": {"phase": "done", "ok": bool(status.get("ok")),
-                          "removed": int(status.get("removed", 0) or 0),
-                          "note": "清理完成", "log": status.get("log", [])}}
-            )
-            return
-        await outbox.put(
-            {"type": "handles_clean",
-             "data": {"phase": "done", "ok": False, "removed": 0,
-                      "note": "等待清理结果超时，可在设备管理器里确认", "log": []}}
-        )
+    async def do_check_update() -> None:
+        info = await asyncio.to_thread(update.check)
+        if info.get("newer"):
+            emit("log", f"[更新] 发现新版本 {info['latest']}（当前 {info['current']}）")
+        await outbox.put({"type": "update", "data": info})
 
     async def do_flash(fid: int) -> None:
+        if flasher.serial_blocked(_SERIAL.get("value", "")):
+            msg = (
+                f"该手柄序列号 {_SERIAL['value']} 属于不支持的批次（前缀 91–94），不能刷写。"
+            )
+            emit("log", f"[拦截] {msg}")
+            await outbox.put({"type": "error", "data": msg})
+            return
         if not _begin_task():
             await outbox.put({"type": "error", "data": "已有任务在进行"})
             return
@@ -544,10 +552,6 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await outbox.put({"type": "log", "data": "已请求取消，正在停止…"})
             elif cmd == "recover_app_b":
                 asyncio.create_task(do_recover_app_b())
-            elif cmd == "check_handles":
-                asyncio.create_task(do_check_handles())
-            elif cmd == "clean_handles":
-                asyncio.create_task(do_clean_handles())
             elif cmd == "open_zadig":
                 ok, note = await asyncio.to_thread(launch_zadig_elevated)
                 await outbox.put(
@@ -557,7 +561,12 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 asyncio.create_task(do_install_driver())
             elif cmd == "check_driver":
                 asyncio.create_task(emit_driver_check())
+            elif cmd == "check_update":
+                asyncio.create_task(do_check_update())
             elif cmd == "info":
+                if not _UPDATE_CHECKED:
+                    _UPDATE_CHECKED = True
+                    asyncio.create_task(do_check_update())
                 info = await asyncio.to_thread(controller_info)
                 await outbox.put({"type": "info", "data": info})
             elif cmd == "ping":
