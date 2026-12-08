@@ -37,6 +37,8 @@ from version import APP_VERSION
 app = FastAPI(title="Stadia Flasher")
 
 _SERIAL: dict[str, str] = {"value": ""}
+_SERIAL_TRY: dict[str, float] = {"at": 0.0}
+_BUSY_NOTE: dict[str, float] = {"at": 0.0}
 _UPDATE_CHECKED = False
 
 DIST = web_dist()
@@ -112,6 +114,14 @@ def _end_task() -> None:
     global _TASK_BUSY
     with _TASK_LOCK:
         _TASK_BUSY = False
+
+
+def _reset_task_state() -> None:
+    """新会话开始时清掉残留的"任务占用"，避免轮询被永久跳过。"""
+    global _TASK_BUSY
+    with _TASK_LOCK:
+        _TASK_BUSY = False
+    _TASK_CANCEL.clear()
 
 
 def default_backup_path(partition: str) -> Path:
@@ -191,6 +201,8 @@ async def open_folder(body: dict[str, Any]) -> dict[str, Any]:
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
+    # 新连接视为新会话：清掉上次可能残留的"任务占用"，否则轮询会被永久跳过
+    _reset_task_state()
     loop = asyncio.get_running_loop()
     outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -206,36 +218,61 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await ws.send_json(msg)
 
     async def poller() -> None:
-        # probe_state() always enumerates over libusb, even when SetupAPI already
-        # found the device. While a flash/backup owns the controller that second
-        # enumeration races the open handle and surfaces as USBError Errno 5.
-        # Freeze polling for the duration of a task; explicit state events from
-        # the task itself keep the UI up to date.
+        """设备状态轮询：探测 + 序列号读取。"""
         last = None
         while True:
             if _task_busy():
+                now = time.monotonic()
+                if now - _BUSY_NOTE["at"] >= 10:
+                    _BUSY_NOTE["at"] = now
+                    emit("log", "[探测] 有任务占用中，暂停设备轮询")
                 await asyncio.sleep(0.5)
                 continue
+
             try:
-                st = await asyncio.to_thread(probe_state)
-            except Exception:
+                # 枚举可能因 USB 状态异常而永久阻塞，必须加超时，否则轮询停摆
+                st = await asyncio.wait_for(asyncio.to_thread(probe_state), timeout=5)
+            except asyncio.TimeoutError:
+                emit("log", "[探测] 设备枚举超时（5 秒），稍后重试")
                 await asyncio.sleep(2)
                 continue
+            except Exception as exc:  # noqa: BLE001
+                emit("log", f"[探测] 枚举异常：{type(exc).__name__}: {exc}")
+                await asyncio.sleep(2)
+                continue
+
             if st != last:
                 last = st
                 await outbox.put({"type": "state", "data": st})
-                # 原厂模式下一次读取序列号，用于 91–94 批次拦截
-                if st.get("state") == "normal" and not _SERIAL["value"]:
-                    info = await asyncio.to_thread(controller_info)
-                    serial = (info or {}).get("serial", "")
-                    if serial and serial != _SERIAL["value"]:
+
+            # 序列号每 3 秒尝试一次（与状态变化无关）：
+            # 手柄一旦进入 SDP 就读不到，必须在它还处于 Xbox 模式时尽量抓到
+            if not _SERIAL["value"]:
+                now = time.monotonic()
+                if now - _SERIAL_TRY["at"] >= 3:
+                    _SERIAL_TRY["at"] = now
+                    try:
+                        serial = await asyncio.wait_for(
+                            asyncio.to_thread(flasher.detect_serial), timeout=8
+                        )
+                        # 原厂 Stadia 模式下实例名里没有序列号，走 stadiatool info（该模式安全）
+                        if not serial and st.get("state") == "normal":
+                            info = await asyncio.wait_for(
+                                asyncio.to_thread(controller_info), timeout=12
+                            )
+                            serial = (info or {}).get("serial", "")
+                    except Exception:  # noqa: BLE001
+                        serial = ""
+                    if serial:
                         _SERIAL["value"] = serial
+                        emit("log", f"[设备] 序列号：{serial}")
                         blocked = flasher.serial_blocked(serial)
                         if blocked:
                             emit("log", f"[警告] 序列号 {serial} 属于不支持刷写的批次（91–94）")
                         await outbox.put(
                             {"type": "serial", "data": {"serial": serial, "blocked": blocked}}
                         )
+
             await asyncio.sleep(1.0)
 
     async def emit_driver_check() -> None:
@@ -244,22 +281,28 @@ async def ws_endpoint(ws: WebSocket) -> None:
             emit("log", "驱动检测跳过：已有任务占用设备")
             await outbox.put({"type": "driver_ok", "data": None})
             return
-        state = await asyncio.to_thread(probe_state)
-        services = await asyncio.to_thread(sdp_driver_services)
-        pnputil = await asyncio.to_thread(sdp_driver_infos_from_pnputil)
-        emit("log", f"SDP 驱动服务: {services}")
-        emit("log", f"PNPUtil 驱动: {pnputil}")
-        infs = sorted(
-            {
-                str(item.get("inf") or "")
-                for item in services + pnputil
-                if item.get("inf")
-            }
-        )
-        for inf in infs:
-            emit("log", f"INF {inf}: {driver_inf_details(inf)}")
-        ok = await asyncio.to_thread(winusb_accessible, state, services + pnputil)
-        emit("log", f"驱动检测结果：{ok}")
+        try:
+            async with asyncio.timeout(30):
+                state = await asyncio.to_thread(probe_state)
+                services = await asyncio.to_thread(sdp_driver_services)
+                pnputil = await asyncio.to_thread(sdp_driver_infos_from_pnputil)
+                emit("log", f"SDP 驱动服务: {services}")
+                emit("log", f"PNPUtil 驱动: {pnputil}")
+                infs = sorted(
+                    {
+                        str(item.get("inf") or "")
+                        for item in services + pnputil
+                        if item.get("inf")
+                    }
+                )
+                for inf in infs:
+                    emit("log", f"INF {inf}: {driver_inf_details(inf)}")
+                ok = await asyncio.to_thread(winusb_accessible, state, services + pnputil)
+                emit("log", f"驱动检测结果：{ok}")
+        except Exception as exc:  # noqa: BLE001
+            emit("log", f"[驱动检测] 异常或超时：{type(exc).__name__}: {exc}")
+            await outbox.put({"type": "driver_ok", "data": False})
+            return
         await outbox.put({"type": "driver_ok", "data": ok})
 
     def friendly_error(exc: Exception) -> str:
@@ -316,7 +359,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
             emit("log", f"[更新] 发现新版本 {info['latest']}（当前 {info['current']}）")
         await outbox.put({"type": "update", "data": info})
 
-    async def do_flash(fid: int) -> None:
+    async def do_flash(fid: int, bt_mode: str = "", usb_mode: str = "", suffix: str = "") -> None:
         if flasher.serial_blocked(_SERIAL.get("value", "")):
             msg = (
                 f"该手柄序列号 {_SERIAL['value']} 属于不支持的批次（前缀 91–94），不能刷写。"
@@ -328,7 +371,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await outbox.put({"type": "error", "data": "已有任务在进行"})
             return
         try:
-            result = await asyncio.to_thread(flasher.flash, fid, emit, _TASK_CANCEL)
+            result = await asyncio.to_thread(
+                flasher.flash, fid, emit, _TASK_CANCEL, bt_mode, usb_mode,
+                _SERIAL.get("value", ""), suffix
+            )
             emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
         except flasher.FlashCancelled as exc:
@@ -522,6 +568,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await emit_driver_check()
 
     async def reader() -> None:
+        global _UPDATE_CHECKED
         while True:
             raw = await ws.receive_text()
             try:
@@ -533,7 +580,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if cmd == "client_log":
                 emit("log", f"前端阶段: {msg.get('phase')}")
             elif cmd == "flash":
-                asyncio.create_task(do_flash(int(msg.get("firmware", 1))))
+                asyncio.create_task(do_flash(int(msg.get("firmware", 1)),
+                                             str(msg.get("bt_name", "")),
+                                             str(msg.get("usb_name", "")),
+                                             str(msg.get("bt_suffix", ""))))
             elif cmd == "flash_file":
                 asyncio.create_task(do_flash_file(str(msg.get("path"))))
             elif cmd == "backup":

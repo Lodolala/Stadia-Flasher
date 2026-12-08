@@ -38,6 +38,9 @@ export type Phase =
 
 export type SerialInfo = { serial: string; blocked: boolean }
 
+export type BtNameMode = 'stadia' | 'xbox' | 'fixed'
+export type UsbNameMode = 'stock' | 'xbox'
+
 export type UpdateInfo = { current: string; latest: string; url: string; newer: boolean }
 
 export type SelfCheck = {
@@ -130,6 +133,9 @@ export function useFlasher() {
   const [driverInstallNote, setDriverInstallNote] = useState('')
   const [driverInstallLog, setDriverInstallLog] = useState<string[]>([])
   const [serialInfo, setSerialInfo] = useState<SerialInfo | null>(null)
+  const [btNameMode, setBtNameMode] = useState<BtNameMode>('stadia')
+  const [usbNameMode, setUsbNameMode] = useState<UsbNameMode>('xbox')
+  const [btSuffix, setBtSuffix] = useState('')
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheck | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -510,9 +516,9 @@ export function useFlasher() {
       setProgress(0)
       setDoneInfo(null)
       setFuseRequired(null)
-      send({ cmd: 'flash', firmware })
+      send({ cmd: 'flash', firmware, bt_name: btNameMode, usb_name: usbNameMode, bt_suffix: btSuffix })
     },
-    [send],
+    [send, btNameMode, usbNameMode, btSuffix],
   )
 
   const recoverAppB = useCallback(() => {
@@ -531,7 +537,9 @@ export function useFlasher() {
       driverTimerRef.current = null
       driverInFlightRef.current = false
       setDriverChecking(false)
-      pushLog('驱动检查超时，请稍后重试')
+      setDriverChecked(true)
+      setDriverState('missing')
+      pushLog('驱动检查超时（15 秒），已跳到驱动安装页，可手动重试')
     }, 15000)
     driverInFlightRef.current = true
     setDriverChecking(true)
@@ -710,12 +718,8 @@ export function useFlasher() {
   }, [phase, send])
 
   useEffect(() => {
-    if (
-      phase === 'driver_check' &&
-      !checkedDriverRef.current &&
-      !driverInFlightRef.current
-    ) {
-      checkedDriverRef.current = true
+    if (phase === 'driver_check' && !driverInFlightRef.current) {
+      // 每次都重新发：之前用一次性 guard，一旦本次结果丢失就永远卡在转圈
       driverInFlightRef.current = true
       setDriverChecking(true)
       send({ cmd: 'check_driver' })
@@ -825,6 +829,12 @@ export function useFlasher() {
     driverNote,
     driverSteps,
     serialInfo,
+    btNameMode,
+    setBtNameMode,
+    usbNameMode,
+    setUsbNameMode,
+    btSuffix,
+    setBtSuffix,
     updateInfo,
     selfCheck,
     recoverAppB,

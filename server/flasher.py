@@ -10,6 +10,7 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,7 +42,7 @@ FIRMWARES: dict[int, Firmware] = {
         1,
         "圆形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_circle_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "bf19f343ca72b376c9754d54b9952c1a4b061aa171952e9af6f3b7f09c16a1ee",
+        "668fdfe779e6c01f0b3c93cc276bba83740766619c3969b64b13fb8bead36389",
         "xbox",
         "045E:02F0",
     ),
@@ -49,7 +50,7 @@ FIRMWARES: dict[int, Firmware] = {
         2,
         "圆形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_circle_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "b3e4462305617ce9471db83c12c90726064ebca0fa51f1733fcae87fba2cd0b5",
+        "f207877e40d310353be2069b9d20b85b24eff7aae7ede7208b2bf78b77b14cd4",
         "xbox",
         "045E:02F0",
     ),
@@ -57,7 +58,7 @@ FIRMWARES: dict[int, Firmware] = {
         3,
         "方形死区 · 原厂按键",
         "bruce_pvt_xbox_audio_square_stock.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "bd8fa24801bf3fd0828fa0fd47d870e08303844b7bf062b8589f31cc97c87893",
+        "be305f2fdcd3dc07403e257e9e16332c0268a5f7a1be32d839044a37e6219582",
         "xbox",
         "045E:02F0",
     ),
@@ -65,7 +66,7 @@ FIRMWARES: dict[int, Firmware] = {
         4,
         "方形死区 · 助理/截图 → L3/R3",
         "bruce_pvt_xbox_audio_square_l3r3.EXPERIMENTAL-INVALID-SIGNATURE.bin",
-        "9ad880a57e3098c7a00bc7740ae925eaee27a46a82d8dd34dd35c4c5b683bfe4",
+        "f9b8829230f4b1627f2c007bdcead2b10af3f6da6b3e046ddc536f7e1188a7ff",
         "xbox",
         "045E:02F0",
     ),
@@ -164,7 +165,7 @@ def detect_serial() -> str:
     script = (
         "$ErrorActionPreference='SilentlyContinue';"
         "Get-PnpDevice -PresentOnly |"
-        "Where-Object { $_.InstanceId -match '^USB\\\\VID_045E&PID_(02FF|028E)\\\\[^&\\\\]+$' } |"
+        "Where-Object { $_.InstanceId -match '^USB\\\\(VID_045E&PID_[0-9A-Fa-f]{4}|VID_18D1&PID_9400)\\\\[^&\\\\]+$' } |"
         "ForEach-Object { ($_.InstanceId -split '\\\\')[-1] }"
     )
     try:
@@ -439,7 +440,9 @@ def assert_serial_supported(emit: Emit) -> None:
         )
 
 
-def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
+def flash(firmware_id: int, emit: Emit, cancel: object | None = None,
+          bt_mode: str = "", usb_mode: str = "", serial: str = "",
+          suffix: str = "") -> dict:
     """Full sequence. Raises FlashError on any unrecoverable problem."""
     fw = FIRMWARES.get(firmware_id)
     if fw is None:
@@ -449,6 +452,16 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
     _check_cancel(cancel)
     assert_serial_supported(emit)
     verify_firmware(fw, emit)
+
+    target = fw.path
+    # Stadia 模式 / 官方原厂镜像不是 Xbox 身份，名称选项对它无意义
+    is_xbox = fw.becomes.startswith("045E")
+    if is_xbox and (bt_mode or usb_mode):
+        bt_name, usb_name = build_names(bt_mode or BT_NAME_STADIA, usb_mode or USB_NAME_STOCK, serial, suffix)
+        tmp = Path(tempfile.gettempdir()) / f"stadia-named-{fw.id}.bin"
+        patch_names(fw.path, tmp, bt_name, usb_name)
+        emit("log", f"[命名] 序列号：{serial or '未读到（用 0000）'}  蓝牙名：{bt_name}  有线名：{usb_name}")
+        target = tmp
 
     # Check the fuse BEFORE loading the flashloader. Loading it turns the
     # device into 15A2:0073, after which burn_fuse() can no longer find the
@@ -482,13 +495,69 @@ def flash(firmware_id: int, emit: Emit, cancel: object | None = None) -> dict:
 
     emit("progress", 60)
     _check_cancel(cancel)
-    _run("stadiatool.py", ["flash_firmware", str(fw.path)], emit, "写入固件")
+    _run("stadiatool.py", ["flash_firmware", str(target)], emit, "写入固件")
 
     emit("progress", 90)
     final = _wait_for({fw.expect_state}, 90, emit, "等待设备重新枚举")
     emit("progress", 100)
     emit("log", f"完成：{final['label']}")
     return {"state": final, "firmware": fw.name, "becomes": fw.becomes}
+
+
+FLASH_BASE = 0x60040000
+
+# 两个固定长度的名称字段（零填充，各 25 字节）
+BLE_NAME_VALUE_ADDR = 0x6013EF9E
+PRODUCT_STRING_ADDR = 0x601234D0
+NAME_FIELD_LEN = 25
+
+# 蓝牙 / 有线名称的预设
+BT_NAME_STADIA = "stadia"
+BT_NAME_XBOX = "xbox"
+BT_NAME_FIXED = "fixed"
+USB_NAME_STOCK = "stock"
+USB_NAME_XBOX = "xbox"
+
+BT_NAME_FIXED_TEXT = "Xbox Wireless Controller"
+USB_NAME_STOCK_TEXT = "Stadia Controller rev. A"
+USB_NAME_XBOX_TEXT = "Xbox Wireless Controller"
+
+
+def build_names(bt_mode: str, usb_mode: str, serial: str = "", suffix: str = "") -> tuple[str, str]:
+    """根据选项和手柄序列号生成（蓝牙名, USB 产品名）。
+
+    serial 由调用方在"连接手柄"阶段缓存后传入——SDP / flashloader 模式下读不到。
+    """
+    if not serial:
+        serial = detect_serial()
+    if suffix:
+        suffix = suffix.strip()[:4].ljust(4, "0")       # 保留大小写
+    else:
+        suffix = serial[-4:] if len(serial) >= 4 else "0000"
+
+    if bt_mode == BT_NAME_FIXED:
+        bt = BT_NAME_FIXED_TEXT
+    elif bt_mode == BT_NAME_XBOX:
+        bt = f"Xbox-{suffix}"
+    else:
+        bt = f"Stadia-{suffix}"
+
+    usb = USB_NAME_XBOX_TEXT if usb_mode == USB_NAME_XBOX else USB_NAME_STOCK_TEXT
+    return bt, usb
+
+
+def patch_names(src: Path, dst: Path, bt_name: str, usb_name: str) -> None:
+    """把两个名称字段写进镜像副本（各 25 字节，零填充）。"""
+    data = bytearray(src.read_bytes())
+
+    def put(addr: int, text: str) -> None:
+        raw = text.encode("utf-8")[:NAME_FIELD_LEN - 1]
+        off = addr - FLASH_BASE
+        data[off:off + NAME_FIELD_LEN] = raw + b"\x00" * (NAME_FIELD_LEN - len(raw))
+
+    put(BLE_NAME_VALUE_ADDR, bt_name)
+    put(PRODUCT_STRING_ADDR, usb_name)
+    dst.write_bytes(bytes(data))
 
 
 def recover_app_b(emit: Emit) -> dict:

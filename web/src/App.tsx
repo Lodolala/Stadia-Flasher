@@ -44,6 +44,18 @@ type Firmware = {
 // over wired USB (MSOS composite descriptor on options 1/2, native on option 3).
 const COMMON_FEATURES = ['蓝牙震动', '1000Hz', '双模式去死区', '有线模式耳机可用']
 
+// 选择非 Xbox 固件时展示的通用卡片：只说明"这是 Xbox 固件"，不暴露上次的具体组合
+const XBOX_GENERIC_CARD: Firmware = {
+  id: 0,
+  name: 'Xbox 固件',
+  tag: '可切换',
+  desc: '包含圆形/方形死区、助理/截图键映射、设备名称等选项，点此切回继续选择',
+  becomes: '045E:02F0 · Xbox 手柄',
+  tint: '66, 133, 244',
+  platform: 'Xbox 固件',
+  features: COMMON_FEATURES,
+}
+
 const FIRMWARES: Firmware[] = [
   {
     id: 1,
@@ -340,21 +352,25 @@ function PickButton({
   active,
   onClick,
   children,
+  disabled = false,
 }: {
   active: boolean
   onClick: () => void
   children: ReactNode
+  disabled?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-pressed={active}
       className={cn(
         'rounded-lg border px-3 py-1.5 text-[12.5px] transition-colors',
         active
           ? 'border-white/25 bg-white/[.10] text-mist-100'
           : 'border-white/[.08] bg-white/[.03] text-mist-400 hover:bg-white/[.06]',
+        disabled && 'cursor-not-allowed opacity-40 hover:bg-white/[.03]',
       )}
     >
       {children}
@@ -481,6 +497,14 @@ export default function App() {
   const pickKeys = (next: 'stock' | 'l3r3') =>
     setSelected(shape === 'circle' ? (next === 'l3r3' ? 2 : 1) : next === 'l3r3' ? 4 : 3)
   const pickOther = (id: number) => setSelected(id)
+  // 只有 1–4 是 Xbox 固件，名称选项对 Stadia 模式 / 原厂镜像不适用
+  const isXboxFirmware = selected >= 1 && selected <= 4
+  const suffixInputRef = useRef<HTMLInputElement | null>(null)
+  const suffixComposingRef = useRef(false)
+  const [lastXboxId, setLastXboxId] = useState(1)
+  useEffect(() => {
+    if (selected >= 1 && selected <= 4) setLastXboxId(selected)
+  }, [selected])
   const [maximized, setMaximized] = useState(false)
   const [fuseChoice, setFuseChoice] = useState<'skip' | 'fuse'>('skip')
   const [fuseAck, setFuseAck] = useState(false)
@@ -734,7 +758,9 @@ export default function App() {
             </a>
             <p>· 全程只有烧熔丝不可逆</p>
             <p>· 刷写中不要拔线、断电</p>
-            {device?.serial && <p className="font-mono text-[10.5px]">SN {device.serial}</p>}
+            {f.serialInfo?.serial && (
+              <p className="font-mono text-[10.5px] text-mist-500">SN {f.serialInfo.serial}</p>
+            )}
             {exportedLog && (
               <p className="break-all font-mono text-[10px] text-mist-600">
                 日志：{exportedLog}
@@ -957,6 +983,120 @@ export default function App() {
                     )}
 
                     <div className="mt-4 space-y-2">
+                      {isXboxFirmware ? (
+                        <>
+                          <div className="pt-1 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                            Xbox 固件
+                          </div>
+                      <div className="app-panel rounded-xl border border-white/[.06] px-3.5 py-3">
+                        <div className="flex items-center justify-between">
+                          <div className="font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                            0 · 设备名称
+                          </div>
+                          {!isXboxFirmware && (
+                            <span className="text-[11px] text-mist-600">该固件不是 Xbox 身份，名称选项不适用</span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <PickButton
+                            active={f.btNameMode === 'stadia'}
+                            onClick={() => f.setBtNameMode('stadia')}
+                            disabled={!isXboxFirmware}
+                          >
+                            蓝牙 Stadia-编号
+                          </PickButton>
+                          <PickButton
+                            active={f.btNameMode === 'xbox'}
+                            onClick={() => f.setBtNameMode('xbox')}
+                            disabled={!isXboxFirmware}
+                          >
+                            蓝牙 Xbox-编号
+                          </PickButton>
+                          <PickButton
+                            active={f.btNameMode === 'fixed'}
+                            onClick={() => f.setBtNameMode('fixed')}
+                            disabled={!isXboxFirmware}
+                          >
+                            蓝牙 Xbox Wireless Controller
+                          </PickButton>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <PickButton
+                            active={f.usbNameMode === 'stock'}
+                            onClick={() => f.setUsbNameMode('stock')}
+                            disabled={!isXboxFirmware}
+                          >
+                            有线 Stadia Controller
+                          </PickButton>
+                          <PickButton
+                            active={f.usbNameMode === 'xbox'}
+                            onClick={() => f.setUsbNameMode('xbox')}
+                            disabled={!isXboxFirmware}
+                          >
+                            有线 Xbox Wireless Controller
+                          </PickButton>
+                        </div>
+                        {f.serialInfo?.serial && (
+                          <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 font-mono text-[11.5px] text-mist-400">
+                            手柄序列号：{f.serialInfo.serial}
+                            <span className="text-mist-600">（编号取后 4 位：{f.serialInfo.serial.slice(-4).toUpperCase()}）</span>
+                          </div>
+                        )}
+                        {!f.serialInfo?.serial && (
+                          <div className="mt-2 rounded-lg border border-warn/30 bg-warn/[.08] px-2.5 py-2 text-[11.5px] leading-relaxed text-warn">
+                            当前读不到序列号（已在 SDP / flashloader 模式时无法读取）。
+                            序列号印在<b>手柄背面右下角</b>的标签上，取<b>后 4 位</b>填到下方；也可以按自己喜好随便填 4 位。
+                          </div>
+                        )}
+                        <div className="mt-3 text-[11px] leading-relaxed text-mist-600">
+                          改名后若设备管理器仍显示旧名字，稍等片刻会自动刷新；拔插一次手柄也可以让它更快更新。
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <span className="text-[11.5px] text-mist-500">编号后缀</span>
+                          <input
+                            ref={suffixInputRef}
+                            defaultValue={f.btSuffix}
+                            onCompositionStart={() => {
+                              suffixComposingRef.current = true
+                            }}
+                            onChange={(e) => {
+                              const clean = e.target.value.replace(/[^A-Za-z0-9]/g, '')
+                              if (suffixComposingRef.current) {
+                                // 组合期间绝不能碰 DOM：一改就会打断输入法，把已输入的字符吃掉
+                                f.setBtSuffix(clean)
+                                return
+                              }
+                              if (e.target.value !== clean) e.target.value = clean
+                              f.setBtSuffix(clean.slice(0, 4))
+                            }}
+                            onCompositionEnd={(e) => {
+                              suffixComposingRef.current = false
+                              const el = e.target as HTMLInputElement
+                              // 等输入法把字符真正提交到 DOM 后再过滤、截断
+                              window.requestAnimationFrame(() => {
+                                const clean = el.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 4)
+                                el.value = clean
+                                f.setBtSuffix(clean)
+                              })
+                            }}
+                            onBlur={(e) => {
+                              const el = e.target as HTMLInputElement
+                              el.value = el.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 4)
+                              f.setBtSuffix(el.value)
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.preventDefault()
+                            }}
+                            placeholder={f.serialInfo?.serial ? f.serialInfo.serial.slice(-4) : 'SYDK'}
+                            maxLength={12}
+                            className="w-20 rounded-md border border-white/10 bg-black/30 px-2 py-1 font-mono text-[12px] text-mist-200 placeholder:text-mist-600 focus:border-white/25 focus:outline-none"
+                          />
+                          <span className="text-[11px] leading-relaxed text-mist-600">
+                            仅限英文大小写字母和数字，最多 4 位；留空则用序列号后 4 位
+                          </span>
+                        </div>
+                      </div>
+
                       <div className="app-panel rounded-xl border border-white/[.06] px-3.5 py-3">
                         <div className="font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
                           1 · 死区形状
@@ -983,6 +1123,23 @@ export default function App() {
                       </div>
 
                       <FirmwareCard fw={FIRMWARES[selected - 1]} selected onSelect={() => undefined} />
+                        </>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="pt-1 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
+                            Xbox 固件
+                          </div>
+                          <FirmwareCard
+                            fw={XBOX_GENERIC_CARD}
+                            selected={false}
+                            onSelect={() => pickOther(lastXboxId)}
+                          />
+                          <p className="px-1 text-[11px] leading-relaxed text-mist-600">
+                            已选择下方「{FIRMWARES[selected - 1]?.name}」。点上面的卡片切回 Xbox 固件，
+                            那里才有死区形状 / 助理截图键 / 设备名称选项。
+                          </p>
+                        </div>
+                      )}
 
                       <div className="pt-1 font-mono text-[10px] uppercase tracking-[.18em] text-mist-600">
                         其他
@@ -1129,6 +1286,12 @@ export default function App() {
                       center
                       className="mt-2 max-w-sm text-balance text-[13px] text-mist-400"
                     />
+                    {(f.doneInfo?.becomes ?? '').includes('045E') && (
+                      <p className="mt-3 max-w-md text-[11.5px] leading-relaxed text-mist-600">
+                        改过设备名称的话：若设备管理器仍显示旧名字，稍等片刻会自动刷新（拔插手柄也能加快）。
+                      </p>
+                    )}
+
                     {f.selfCheck && (
                       <div className="mt-5 w-full max-w-md rounded-xl border border-white/[.07] bg-white/[.025] px-3.5 py-3 text-left">
                         <div className="flex items-center justify-between">
@@ -1202,6 +1365,9 @@ export default function App() {
                           {f.driverInstallNote}
                         </p>
                       )}
+                      <p className="mt-3 text-[12px] leading-relaxed text-mist-500">
+                        驱动未就绪时不会自动进入下一步。装好后点「重新检测」，或确认已装再继续。
+                      </p>
                       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                         <MagButton size="lg" onClick={f.installDriver} disabled={f.driverInstalling}>
                           {f.driverInstalling ? '正在安装…' : '一键装驱动'}
