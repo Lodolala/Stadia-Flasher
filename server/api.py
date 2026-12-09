@@ -360,7 +360,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await outbox.put({"type": "update", "data": info})
 
     async def do_flash(fid: int, bt_mode: str = "", usb_mode: str = "", suffix: str = "",
-                       custom_bt: str = "") -> None:
+                       custom_bt: str = "", custom_usb: str = "") -> None:
         if flasher.serial_blocked(_SERIAL.get("value", "")):
             msg = (
                 f"该手柄序列号 {_SERIAL['value']} 属于不支持的批次（前缀 91–94），不能刷写。"
@@ -374,7 +374,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         try:
             result = await asyncio.to_thread(
                 flasher.flash, fid, emit, _TASK_CANCEL, bt_mode, usb_mode,
-                _SERIAL.get("value", ""), suffix, custom_bt
+                _SERIAL.get("value", ""), suffix, custom_bt, custom_usb
             )
             emit("log", f"[任务完成] {result}")
             await outbox.put({"type": "done", "data": result})
@@ -562,10 +562,36 @@ async def ws_endpoint(ws: WebSocket) -> None:
         finally:
             _end_task()
 
+        # 只要设备真的能用了就算成功：pnputil 对某个包报错，
+        # 不代表目标设备没有绑上驱动（例如包里另一个 INF 已经生效）。
+        try:
+            await asyncio.sleep(1.0)
+            state = await asyncio.to_thread(probe_state)
+            services = await asyncio.to_thread(sdp_driver_services)
+            pnputil = await asyncio.to_thread(sdp_driver_infos_from_pnputil)
+            verified = await asyncio.to_thread(
+                winusb_accessible, state, services + pnputil
+            )
+        except Exception:  # noqa: BLE001
+            verified = False
+        if verified and not success:
+            success = True
+            note = "WinUSB 驱动已就绪（部分驱动包报错但不影响本机设备）"
+            emit("log", f"[静默装驱动] {note}")
+            await outbox.put(
+                {
+                    "type": "driver_install",
+                    "data": {
+                        "phase": "done",
+                        "ok": True,
+                        "note": note,
+                        "log": log_lines,
+                    },
+                }
+            )
+
         # Verify against the real device every time, not just when the shell
-        # commands returned 0: pnputil can report "no more items" or a benign
-        # failure while the driver is actually bound and working.
-        await asyncio.sleep(1.0)
+        # commands returned 0.
         await emit_driver_check()
 
     async def reader() -> None:
@@ -585,7 +611,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                                              str(msg.get("bt_name", "") or "auto"),
                                              str(msg.get("usb_name", "") or "stock"),
                                              str(msg.get("bt_suffix", "")),
-                                             str(msg.get("bt_custom", ""))))
+                                             str(msg.get("bt_custom", "")),
+                                             str(msg.get("usb_custom", ""))))
             elif cmd == "flash_file":
                 asyncio.create_task(do_flash_file(str(msg.get("path"))))
             elif cmd == "backup":

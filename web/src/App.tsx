@@ -996,18 +996,90 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-mist-400">
-                          <b className="text-mist-300">蓝牙</b>：由手柄自动生成
-                          <span className="font-mono text-mist-300"> Stadia</span> + 序列号后 4 位 +
-                          <span className="font-mono text-mist-300">-</span> + 蓝牙 MAC 后 2 字节
-                          <span className="text-mist-600">（如 StadiaSYDK-d278）</span>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <span className="text-[11.5px] text-mist-500">蓝牙</span>
+                          <PickButton
+                            active={f.btNameMode === 'auto'}
+                            onClick={() => f.setBtNameMode('auto')}
+                            disabled={!isXboxFirmware}
+                          >
+                            原厂自动
+                          </PickButton>
+                          <PickButton
+                            active={f.btNameMode === 'custom'}
+                            onClick={() => f.setBtNameMode('custom')}
+                            disabled={!isXboxFirmware}
+                          >
+                            自定义
+                          </PickButton>
                         </div>
 
-                        <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.03] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-mist-400">
-                          <b className="text-mist-300">有线</b>：
-                          <span className="font-mono text-mist-300"> Stadia Controller rev. A</span>
-                          <span className="text-mist-600">（设备管理器与音频端点都显示这个名字）</span>
+                        {f.btNameMode === 'auto' ? (
+                          <div className="mt-2 text-[11px] leading-relaxed text-mist-600">
+                            由手柄自动生成：<span className="font-mono">Stadia</span> + 序列号后 4 位 +
+                            <span className="font-mono">-</span> + 蓝牙 MAC 后 2 字节
+                            <span className="text-mist-500">（如 StadiaSYDK-d278）</span>
+                          </div>
+                        ) : (
+                          <div className="mt-2">
+                            <input
+                              value={f.btCustom}
+                              onChange={(e) => {
+                                // 只留可见 ASCII，最多 24 字符
+                                const clean = e.target.value.replace(/[^\x20-\x7E]/g, '').slice(0, 24)
+                                f.setBtCustom(clean)
+                              }}
+                              placeholder="留空 = 自动生成（Stadia+编号）"
+                              maxLength={24}
+                              className="w-full rounded-md border border-white/10 bg-black/30 px-2 py-1 font-mono text-[12px] text-mist-200 placeholder:text-mist-600 focus:border-white/25 focus:outline-none"
+                            />
+                            <div className="mt-1 flex items-center justify-between text-[11px] text-mist-600">
+                              <span>最多 24 个字符（字母、数字、空格、符号）</span>
+                              <span className="font-mono">{f.btCustom.length}/24</span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <span className="text-[11.5px] text-mist-500">有线</span>
+                          <PickButton
+                            active={f.usbNameMode === 'stock'}
+                            onClick={() => f.setUsbNameMode('stock')}
+                            disabled={!isXboxFirmware}
+                          >
+                            原厂 Stadia
+                          </PickButton>
+                          <PickButton
+                            active={f.usbNameMode === 'custom'}
+                            onClick={() => f.setUsbNameMode('custom')}
+                            disabled={!isXboxFirmware}
+                          >
+                            自定义
+                          </PickButton>
                         </div>
+
+                        {f.usbNameMode === 'custom' ? (
+                          <div className="mt-2">
+                            <input
+                              value={f.usbCustom}
+                              onChange={(e) => {
+                                const clean = e.target.value.replace(/[^\x20-\x7E]/g, '').slice(0, 24)
+                                f.setUsbCustom(clean)
+                              }}
+                              placeholder="留空 = 原厂 Stadia Controller rev. A"
+                              maxLength={24}
+                              className="w-full rounded-md border border-white/10 bg-black/30 px-2 py-1 font-mono text-[12px] text-mist-200 placeholder:text-mist-600 focus:border-white/25 focus:outline-none"
+                            />
+                            <div className="mt-1 flex items-center justify-between text-[11px] text-mist-600">
+                              <span>最多 24 个字符（字母、数字、空格、符号）</span>
+                              <span className="font-mono">{f.usbCustom.length}/24</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2 text-[11px] leading-relaxed text-mist-600">
+                            <span className="font-mono">Stadia Controller rev. A</span>
+                          </div>
+                        )}
 
                         {f.serialInfo?.serial ? (
                           <div className="mt-2 font-mono text-[11px] text-mist-600">

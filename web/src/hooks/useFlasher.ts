@@ -38,8 +38,8 @@ export type Phase =
 
 export type SerialInfo = { serial: string; blocked: boolean }
 
-export type BtNameMode = 'stadia' | 'xbox' | 'fixed' | 'auto'
-export type UsbNameMode = 'stock' | 'xbox'
+export type BtNameMode = 'stadia' | 'xbox' | 'fixed' | 'auto' | 'custom'
+export type UsbNameMode = 'stock' | 'xbox' | 'custom'
 
 export type UpdateInfo = { current: string; latest: string; url: string; newer: boolean }
 
@@ -136,6 +136,8 @@ export function useFlasher() {
   const [btNameMode, setBtNameMode] = useState<BtNameMode>('auto')
   const [usbNameMode, setUsbNameMode] = useState<UsbNameMode>('stock')
   const [btSuffix, setBtSuffix] = useState('')
+  const [btCustom, setBtCustom] = useState('')
+  const [usbCustom, setUsbCustom] = useState('')
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [selfCheck, setSelfCheck] = useState<SelfCheck | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
@@ -516,9 +518,9 @@ export function useFlasher() {
       setProgress(0)
       setDoneInfo(null)
       setFuseRequired(null)
-      send({ cmd: 'flash', firmware, bt_name: btNameMode, usb_name: usbNameMode, bt_suffix: btSuffix })
+      send({ cmd: 'flash', firmware, bt_name: btNameMode, usb_name: usbNameMode, bt_suffix: btSuffix, bt_custom: btCustom, usb_custom: usbCustom })
     },
-    [send, btNameMode, usbNameMode, btSuffix],
+    [send, btNameMode, usbNameMode, btSuffix, btCustom, usbCustom],
   )
 
   const recoverAppB = useCallback(() => {
@@ -835,6 +837,10 @@ export function useFlasher() {
     setUsbNameMode,
     btSuffix,
     setBtSuffix,
+    btCustom,
+    setBtCustom,
+    usbCustom,
+    setUsbCustom,
     updateInfo,
     selfCheck,
     recoverAppB,

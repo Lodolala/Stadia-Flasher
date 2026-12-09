@@ -99,6 +99,27 @@ def main() -> int:
     )
     args = ap.parse_args()
 
+    # 提权子进程：只跑驱动安装，绝不初始化 Web / GUI 栈。
+    # （之前这里漏了分支，子进程会去创建 pywebview 窗口，在缺少 win-arm64
+    #   运行时的环境下直接崩溃，状态文件永远写不出来。）
+    if args.install_driver:
+        import json as _json  # noqa: PLC0415
+        from pathlib import Path as _Path  # noqa: PLC0415
+
+        import silent_driver  # noqa: PLC0415
+
+        _result = silent_driver.install_all()
+        if args.driver_status:
+            try:
+                _target = _Path(args.driver_status)
+                _target.parent.mkdir(parents=True, exist_ok=True)
+                _target.write_text(
+                    _json.dumps(_result, ensure_ascii=False), encoding="utf-8"
+                )
+            except OSError:
+                pass
+        return 0 if _result.get("ok") else 2
+
     import uvicorn  # noqa: PLC0415  (stream shim installed at import time)
     from api import app  # noqa: PLC0415
 
